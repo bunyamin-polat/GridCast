@@ -141,3 +141,18 @@ test('a problem with the API gives a clear message', async () => {
     expect.stringContaining('There is no forecast to show right now'),
   )
 })
+
+test('says which forecasts were calculated later', async () => {
+  render(<App />)
+  expect(await screen.findByText(/up to 25 December 2026 were calculated later/)).toBeTruthy()
+})
+
+test('does not say it once all shown days are real daily forecasts', async () => {
+  const usual = answer
+  const week = [{ time: '2026-12-26T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 }]
+  answer = (address, body) =>
+    address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)
+  render(<App />)
+  await screen.findByText('The last week with known data')
+  expect(screen.queryByText(/calculated later/)).toBeNull()
+})

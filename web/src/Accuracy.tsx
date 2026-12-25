@@ -5,6 +5,8 @@ import { REGION_TEXT, weeksAgo } from './text'
 const WIDTH = 1000
 const HEIGHT = 240
 const EDGE = 8
+// The daily forecasts started on 25 December 2026, for the day after.
+const LAST_DAY_BEFORE_START = '2026-12-25'
 
 export function Accuracy({ region, performance }: { region: string; performance: Performance }) {
   const { error_share: ours, simple_error_share: simple } = performance
@@ -71,7 +73,7 @@ function LastWeek({ hours }: { hours: KnownHour[] }) {
       <figcaption>
         <strong>The last week with known data</strong>
         <span className="key actual">What really happened</span>
-        <span className="key ours">Our forecast from the day before</span>
+        <span className="key ours">Our forecast, with what was known the day before</span>
       </figcaption>
       <svg
         role="img"
@@ -87,6 +89,12 @@ function LastWeek({ hours }: { hours: KnownHour[] }) {
           <span key={date}>{day(date, { weekday: 'short', day: 'numeric' })}</span>
         ))}
       </div>
+      {days[0] <= LAST_DAY_BEFORE_START && (
+        <p className="hint">
+          Forecasts for days up to {longDay(LAST_DAY_BEFORE_START)} 2026 were calculated later, with only what was known
+          at 10:00 on the day before.
+        </p>
+      )}
     </figure>
   )
 }
