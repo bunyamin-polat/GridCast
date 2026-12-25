@@ -42,6 +42,19 @@ features:
     - Thanksgiving Day
     - Christmas Day
 
+backtest:
+  # The validation period is forecast in blocks. Before each block, the model is trained again
+  # on everything up to 48 hours before it.
+  block_starts: [2025-02-01, 2025-05-01, 2025-08-01, 2025-11-01]
+  gap_hours: 48
+
+evaluation:
+  # Hours that start at 16:00 to 20:00, when demand is highest.
+  peak_hours: [16, 17, 18, 19, 20]
+  # The hottest and coldest 5% of days are checked on their own.
+  extreme_share: 0.05
+
 paths:
   raw: data/raw
   interim: data/interim
+  reports: data/reports

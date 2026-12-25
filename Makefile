@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data
+.PHONY: help setup lint format test check data backtest
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -23,3 +23,6 @@ check: lint test  ## Run everything CI runs
 
 data:  ## Download demand and weather data and check them
 	uv run python -m gridcast.cli data
+
+backtest:  ## Compare the models on the validation period
+	uv run python -m gridcast.cli backtest
