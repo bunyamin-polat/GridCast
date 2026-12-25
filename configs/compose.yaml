@@ -1,6 +1,4 @@
-# Used inside Docker, where services find each other by name. Everything else comes from base.yaml.
-extends: base.yaml
-
+# Used inside Docker, where services find each other by name. It changes these settings for all regions.
 database:
   host: postgres
   port: 5432

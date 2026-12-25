@@ -1,4 +1,6 @@
 .DEFAULT_GOAL := help
+# Choose another region with, for example, `make train REGION=new_york`.
+REGION ?= new_york
 .PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop load-test smoke-test test-integration
 
 help:  ## List all commands
@@ -25,16 +27,16 @@ test-integration: up  ## Run the tests that need Postgres
 check: lint test  ## Run everything CI runs
 
 data:  ## Download demand and weather data and check them
-	uv run python -m gridcast.cli data
+	uv run python -m gridcast.cli data --region $(REGION)
 
 backtest:  ## Compare the models on the validation period
-	uv run python -m gridcast.cli backtest
+	uv run python -m gridcast.cli backtest --region $(REGION)
 
 tune:  ## Search for better model settings (about 3 minutes)
-	uv run python -m gridcast.cli tune
+	uv run python -m gridcast.cli tune --region $(REGION)
 
 train:  ## Train the final model, test it and run the quality gate
-	uv run python -m gridcast.cli train
+	uv run python -m gridcast.cli train --region $(REGION)
 
 COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 
@@ -48,22 +50,22 @@ down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down
 
 promote:  ## Put the model that passed the gate in use
-	uv run python -m gridcast.cli promote
+	uv run python -m gridcast.cli promote --region $(REGION)
 
 rollback:  ## Go back to the model that was in use before
-	uv run python -m gridcast.cli rollback
+	uv run python -m gridcast.cli rollback --region $(REGION)
 
 forecast:  ## Forecast tomorrow and store it in Postgres (needs `make up`)
-	uv run --env-file .env python -m gridcast.cli forecast
+	uv run --env-file .env python -m gridcast.cli forecast --region $(REGION)
 
 backfill:  ## Forecast past days the model has not seen, as if it were that morning
-	uv run --env-file .env python -m gridcast.cli backfill
+	uv run --env-file .env python -m gridcast.cli backfill --region $(REGION)
 
 compare:  ## Compare the stored forecasts with actual demand
-	uv run --env-file .env python -m gridcast.cli compare
+	uv run --env-file .env python -m gridcast.cli compare --region $(REGION)
 
 retrain:  ## Check the model in use on new data and train a new one when enough data is there
-	uv run python -m gridcast.cli retrain
+	uv run python -m gridcast.cli retrain --region $(REGION)
 
 schedule:  ## Run everything on time, until you stop it (needs `make up`)
 	PREFECT_API_URL=http://localhost:4200/api uv run --env-file .env python pipelines/flows.py

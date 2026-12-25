@@ -6,12 +6,19 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class RegionResponse(BaseModel):
+    key: str = Field(description="Use this in the other requests")
+    name: str
+    timezone: str
+
+
 class HourForecast(BaseModel):
     time: dt.datetime = Field(description="Start of the hour, in local time")
     forecast_mwh: float
 
 
 class DayForecastResponse(BaseModel):
+    region: str
     date: dt.date
     source: Literal["model", "fallback"] = Field(
         description='"fallback" means at least one hour is simply the same hour last week'
@@ -24,6 +31,7 @@ class DayForecastResponse(BaseModel):
 class ScenarioRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    region: str = "new_york"
     date: dt.date
     temperature_change_c: float = Field(
         ge=-15, le=15, description="How much warmer (or colder, below zero) the whole day is"
@@ -37,6 +45,7 @@ class ScenarioHour(BaseModel):
 
 
 class ScenarioResponse(BaseModel):
+    region: str
     date: dt.date
     temperature_change_c: float
     model_version: str
@@ -47,4 +56,6 @@ class ScenarioResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: Literal["ok", "unavailable"]
     database: bool
-    model_version: str | None = Field(description="Empty when no model could be loaded")
+    models: dict[str, str | None] = Field(
+        description="Model version in use per region. Empty when none could be loaded"
+    )

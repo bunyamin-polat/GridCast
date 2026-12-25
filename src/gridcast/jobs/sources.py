@@ -45,7 +45,7 @@ def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
     hours = hours_in_days(settings.period.start, settings.period.end, config.timezone)
     path = download_weather(
         client,
-        config.paths.raw / "weather",
+        config.raw_weather,
         latitude=settings.latitude,
         longitude=settings.longitude,
         model=settings.model,
@@ -81,7 +81,7 @@ def load_recent_weather(
     settings = config.weather
     path = download_weather(
         client,
-        config.paths.raw / "weather",
+        config.raw_weather,
         latitude=settings.latitude,
         longitude=settings.longitude,
         model=settings.model,

@@ -12,7 +12,7 @@ from gridcast.training.backtest import feature_columns, fit
 from gridcast.training.challenge import compare_with_champion
 from gridcast.training.models import make_model
 
-BASE = load_config(Path(__file__).parents[2] / "configs" / "base.yaml")
+BASE = load_config("new_york", Path(__file__).parents[2] / "configs")
 LAST = date(2026, 6, 28)
 CHANGE = pd.Timestamp("2026-06-01", tz=BASE.timezone)
 

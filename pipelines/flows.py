@@ -10,44 +10,49 @@ import os
 # Show the log messages of our own code in Prefect. Must be set before Prefect is imported.
 os.environ.setdefault("PREFECT_LOGGING_EXTRA_LOGGERS", "gridcast")
 
-from prefect import flow, serve
+from prefect import Flow, flow, serve
 from prefect.schedules import Cron
 
-from gridcast.config import config_path, load_config
+from gridcast.config import Config, load_all_configs, load_config
 from gridcast.jobs.forecasting import run_comparison, run_forecast
 from gridcast.jobs.retraining import run_retraining
 
 logging.getLogger("gridcast").setLevel(logging.INFO)
 
-CONFIG = load_config(config_path())
-
 
 @flow(name="forecast", retries=2, retry_delay_seconds=60, timeout_seconds=600)
-def forecast_flow() -> None:
+def forecast_flow(region: str) -> None:
     """Forecast tomorrow. If the model cannot run, the job itself uses last week's demand."""
-    run_forecast(CONFIG)
+    run_forecast(load_config(region))
 
 
 @flow(name="compare", retries=2, retry_delay_seconds=300, timeout_seconds=600)
-def compare_flow() -> None:
+def compare_flow(region: str) -> None:
     """Compare stored forecasts with actual demand."""
-    run_comparison(CONFIG)
+    run_comparison(load_config(region))
 
 
 @flow(name="retrain", retries=1, retry_delay_seconds=600, timeout_seconds=1800)
-def retrain_flow() -> None:
+def retrain_flow(region: str) -> None:
     """Let a new model compete. It never puts a model in use, a person does that."""
-    run_retraining(CONFIG)
+    run_retraining(load_config(region))
 
 
-def at(cron: str) -> Cron:
-    """Schedules follow New York time, also when the clocks change."""
-    return Cron(cron, timezone=CONFIG.timezone.key)
+def plan(job: Flow, cron: str, config: Config) -> object:
+    """Schedule a job for one region, in the local time of that region."""
+    return job.to_deployment(
+        config.region.key,
+        parameters={"region": config.region.key},
+        schedule=Cron(cron, timezone=config.timezone.key),
+    )
 
 
 if __name__ == "__main__":
-    serve(
-        forecast_flow.to_deployment("daily", schedule=at(CONFIG.schedule.forecast)),
-        compare_flow.to_deployment("daily", schedule=at(CONFIG.schedule.compare)),
-        retrain_flow.to_deployment("monthly", schedule=at(CONFIG.schedule.retrain)),
-    )
+    deployments = []
+    for config in load_all_configs().values():
+        deployments += [
+            plan(forecast_flow, config.schedule.forecast, config),
+            plan(compare_flow, config.schedule.compare, config),
+            plan(retrain_flow, config.schedule.retrain, config),
+        ]
+    serve(*deployments)

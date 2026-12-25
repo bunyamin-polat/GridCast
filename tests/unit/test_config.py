@@ -1,12 +1,13 @@
+import shutil
 from datetime import date
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from gridcast.config import Period, Split, load_config
+from gridcast.config import Period, Split, list_regions, load_config
 
-BASE_CONFIG = Path(__file__).parents[2] / "configs" / "base.yaml"
+CONFIGS = Path(__file__).parents[2] / "configs"
 
 
 def make_split(validation_start: date) -> Split:
@@ -17,8 +18,8 @@ def make_split(validation_start: date) -> Split:
     )
 
 
-def test_base_config_loads() -> None:
-    config = load_config(BASE_CONFIG)
+def test_new_york_loads() -> None:
+    config = load_config("new_york", CONFIGS)
 
     assert config.timezone.key == "America/New_York"
     assert config.split.train.start == date(2021, 4, 1)
@@ -44,28 +45,53 @@ def test_period_that_ends_before_it_starts_is_rejected() -> None:
         Period(start=date(2024, 2, 1), end=date(2024, 1, 1))
 
 
-def test_unknown_setting_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "config.yaml"
-    path.write_text(BASE_CONFIG.read_text(encoding="utf-8") + "\ntimezon: UTC\n", encoding="utf-8")
-
-    with pytest.raises(ValidationError, match="timezon"):
-        load_config(path)
-
-
-def test_backtest_must_start_with_the_validation_period(tmp_path: Path) -> None:
-    path = tmp_path / "config.yaml"
-    text = BASE_CONFIG.read_text(encoding="utf-8")
-    path.write_text(text.replace("[2025-02-01, ", "[2025-03-01, "), encoding="utf-8")
-
-    with pytest.raises(ValidationError, match="must cover exactly the validation period"):
-        load_config(path)
+def copy_configs(folder: Path, region_change: tuple[str, str]) -> Path:
+    """Copy the real settings and change one text in the file of New York."""
+    copy = folder / "configs"
+    shutil.copytree(CONFIGS, copy)
+    path = copy / "regions" / "new_york.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert region_change[0] in text
+    path.write_text(text.replace(*region_change), encoding="utf-8")
+    return copy
 
 
-def test_extending_file_changes_only_what_it_lists() -> None:
-    base = load_config(BASE_CONFIG)
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (("timezone:", "timezon:"), "timezon"),
+        (("[2025-02-01, ", "[2025-03-01, "), "must cover exactly the validation period"),
+        (("key: new_york", "key: ../secret"), "region.key"),
+    ],
+    ids=["misspelled setting", "backtest starts late", "unsafe key"],
+)
+def test_wrong_settings_are_rejected(tmp_path: Path, change: tuple[str, str], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        load_config("new_york", copy_configs(tmp_path, change))
 
-    docker = load_config(BASE_CONFIG.with_name("compose.yaml"))
 
-    assert (docker.database.host, docker.database.name) == ("postgres", base.database.name)
-    assert docker.split == base.split
-    assert [path.name for path in docker.sources] == ["base.yaml", "compose.yaml"]
+@pytest.mark.parametrize("region", list_regions(CONFIGS))
+def test_every_region_loads_and_has_its_own_places(region: str) -> None:
+    config = load_config(region, CONFIGS)
+
+    # The file name, the key, the folders and the model name must all belong to this region.
+    assert config.region.key == region
+    folders = (config.raw_weather, config.interim, config.reports, config.saved_models)
+    assert {folder.name for folder in folders} == {region}
+    assert config.registry.model_name == f"gridcast-{region.replace('_', '-')}"
+
+
+def test_environment_changes_only_what_it_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    normal = load_config("new_york", CONFIGS)
+
+    monkeypatch.setenv("GRIDCAST_ENVIRONMENT", "compose")
+    docker = load_config("new_york", CONFIGS)
+
+    assert (docker.database.host, docker.database.name) == ("postgres", normal.database.name)
+    assert docker.registry.model_name == normal.registry.model_name
+    assert docker.split == normal.split
+    assert [path.name for path in docker.sources] == [
+        "base.yaml",
+        "new_york.yaml",
+        "compose.yaml",
+    ]

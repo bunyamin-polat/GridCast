@@ -11,6 +11,7 @@ on:
       - src/gridcast/adapters/eia.py
       - src/gridcast/adapters/weather.py
       - configs/base.yaml
+      - configs/regions/**
       - uv.lock
       - .github/workflows/model-report.yml
 
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,10 +36,15 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: before
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Run both backtests
+      - name: Run the backtest of every region, before and after
         run: |
           for version in before after; do
-            (cd "$version" && uv sync --locked --quiet && make data backtest)
+            cd "$GITHUB_WORKSPACE/$version"
+            uv sync --locked --quiet
+            for file in configs/regions/*.yaml; do
+              region=$(basename "$file" .yaml)
+              make data backtest REGION="$region"
+            done
           done
       - name: Write the comment
         env:
@@ -47,7 +53,14 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
           cd after
-          uv run python -m gridcast.training.report \
-            ../before/data/reports/backtest.csv data/reports/backtest.csv > ../comment.md
+          for report in data/reports/*/backtest.csv; do
+            region=$(basename "$(dirname "$report")")
+            echo "## $region"
+            if [ -f "../before/$report" ]; then
+              uv run python -m gridcast.training.report "../before/$report" "$report"
+            else
+              echo "This region is new, so there is nothing to compare with yet."
+            fi
+          done > ../comment.md
           cat ../comment.md >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$NUMBER" --edit-last --create-if-none --body-file ../comment.md

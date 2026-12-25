@@ -9,17 +9,19 @@ from psycopg_pool import ConnectionPool
 
 from gridcast.adapters.forecast_store import ForecastStore, connection_settings
 from gridcast.adapters.registry import Registry
-from gridcast.config import config_path, load_config
-from gridcast.serving.app import create_app
+from gridcast.config import Config, load_all_configs
+from gridcast.serving.app import RegionService, create_app
 from gridcast.serving.current_model import CurrentModel
 
 
 def build() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    config = load_config(config_path())
-    settings = config.serving
+    configs = load_all_configs()
+    # Database and serving settings are the same for all regions.
+    shared = next(iter(configs.values()))
+    settings = shared.serving
     pool = ConnectionPool(
-        kwargs=connection_settings(**config.database.model_dump()),
+        kwargs=connection_settings(**shared.database.model_dump()),
         min_size=settings.min_connections,
         max_size=settings.max_connections,
         timeout=settings.wait_seconds,
@@ -29,12 +31,22 @@ def build() -> FastAPI:
     )
 
     @contextmanager
-    def open_store() -> Iterator[ForecastStore]:
+    def open_store(region: str) -> Iterator[ForecastStore]:
         with pool.connection() as connection:
-            yield ForecastStore(connection)
+            yield ForecastStore(connection, region)
 
+    return create_app(
+        {key: _make_service(config) for key, config in configs.items()},
+        open_store,
+        settings.keep_answers_seconds,
+        start=pool.open,
+        stop=pool.close,
+    )
+
+
+def _make_service(config: Config) -> RegionService:
     registry = Registry(config.registry)
     model = CurrentModel(
-        lambda: registry.load_champion(config.paths.models), settings.model_refresh_seconds
+        lambda: registry.load_champion(config.saved_models), config.serving.model_refresh_seconds
     )
-    return create_app(config, open_store, model, start=pool.open, stop=pool.close)
+    return RegionService(config, model)

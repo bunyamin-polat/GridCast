@@ -57,18 +57,18 @@ def run_validation(config: Config) -> None:
         config.evaluation.peak_hours,
         config.evaluation.extreme_share,
     )
-    config.paths.reports.mkdir(parents=True, exist_ok=True)
-    scores.to_csv(config.paths.reports / "backtest.csv", index=False)
+    config.reports.mkdir(parents=True, exist_ok=True)
+    scores.to_csv(config.reports / "backtest.csv", index=False)
     logger.info("validation results\n%s", format_scores(scores))
 
 
 def run_tuning(config: Config) -> None:
     """Search for better settings for each model on the validation period."""
     dataset, blocks = load_validation(config)
-    config.paths.reports.mkdir(parents=True, exist_ok=True)
+    config.reports.mkdir(parents=True, exist_ok=True)
     for name, space in config.tuning.space.items():
         results = tune(name, space, config.tuning.trials[name], dataset, blocks, config.models.seed)
-        results.to_csv(config.paths.reports / f"tuning_{name}.csv", index=False)
+        results.to_csv(config.reports / f"tuning_{name}.csv", index=False)
         logger.info("%s, best five\n%s", name, results.head(5).to_string(index=False))
 
 
@@ -76,12 +76,12 @@ def run_training(config: Config) -> None:
     """Train the chosen model, test it, run the quality gate and record everything in MLflow."""
     registry = Registry(config.registry)
     result = train_and_test(config)
-    config.paths.reports.mkdir(parents=True, exist_ok=True)
-    report = config.paths.reports / "test.csv"
+    config.reports.mkdir(parents=True, exist_ok=True)
+    report = config.reports / "test.csv"
     result.scores.to_csv(report, index=False)
     logger.info("test results\n%s", format_scores(result.scores))
 
-    operator = pd.read_parquet(config.paths.interim / "operator_forecast.parquet")
+    operator = pd.read_parquet(config.interim / "operator_forecast.parquet")
     comparison = compare_with_operator(result, operator, config.models.final)
     logger.info("MAE next to the grid operator\n%s", comparison.round(0).to_string())
 
@@ -94,6 +94,7 @@ def run_training(config: Config) -> None:
             **monthly_errors(result, config),
         },
         tags={
+            "region": config.region.key,
             "code": code_version(),
             "data": fingerprint(*load_tables(config)),
             "trained_until": config.split.test.end.isoformat(),

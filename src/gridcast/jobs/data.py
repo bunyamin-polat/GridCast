@@ -21,8 +21,8 @@ def run_data(config: Config) -> None:
 
 def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
     """Save a checked table and report its missing values."""
-    config.paths.interim.mkdir(parents=True, exist_ok=True)
-    output = config.paths.interim / f"{name}.parquet"
+    config.interim.mkdir(parents=True, exist_ok=True)
+    output = config.interim / f"{name}.parquet"
     table.to_parquet(output, index=False)
 
     logger.info("saved %d hours to %s", len(table), output)

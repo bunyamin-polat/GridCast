@@ -76,7 +76,7 @@ services:
     profiles: [app]
     image: &image ${GRIDCAST_IMAGE:-gridcast:local}
     environment: &environment
-      GRIDCAST_CONFIG: configs/compose.yaml
+      GRIDCAST_ENVIRONMENT: compose
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on: &services

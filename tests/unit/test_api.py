@@ -13,11 +13,11 @@ from fastapi.testclient import TestClient
 from gridcast.adapters.registry import RegisteredModel
 from gridcast.config import load_config
 from gridcast.core.calendar import forecast_time, hours_in_days
-from gridcast.serving.app import create_app
+from gridcast.serving.app import RegionService, create_app
 from gridcast.serving.current_model import CurrentModel
 from gridcast.serving.recent_answers import RecentAnswers
 
-CONFIG = load_config(Path(__file__).parents[2] / "configs" / "base.yaml")
+CONFIG = load_config("new_york", Path(__file__).parents[2] / "configs")
 DAY = dt.date(2025, 11, 2)  # the clocks go back: 25 hours
 HOURS = hours_in_days(DAY, DAY, CONFIG.timezone)
 
@@ -57,6 +57,11 @@ class FakeStore:
         return True
 
 
+class EmptyStore(FakeStore):
+    def read_rows(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
+        return []
+
+
 class CoolingModel:
     """1,000 MWh more for every degree above 17 °C. Like XGBoost, it insists on the order."""
 
@@ -69,17 +74,20 @@ class CoolingModel:
 
 def make_client(store: FakeStore | Exception, model: Any = None) -> TestClient:  # noqa: ANN401
     @contextmanager
-    def open_store() -> Iterator[FakeStore]:
+    def open_store(region: str) -> Iterator[FakeStore]:
         if isinstance(store, Exception):
             raise store
-        yield store
+        # Only New York has forecasts. The other region is empty.
+        yield store if region == "new_york" else EmptyStore()
 
     def load() -> RegisteredModel:
         if model is None:
             raise ConnectionError("MLflow is down")
         return RegisteredModel("3", {}, model)
 
-    return TestClient(create_app(CONFIG, open_store, CurrentModel(load, refresh_seconds=60)))
+    service = RegionService(CONFIG, CurrentModel(load, refresh_seconds=60))
+    regions = {"new_york": service, "elsewhere": service}
+    return TestClient(create_app(regions, open_store, keep_answers_seconds=30))
 
 
 def test_forecast_has_every_hour_in_local_time() -> None:
@@ -150,7 +158,7 @@ def test_forecast_still_works_without_a_model() -> None:
     assert client.get("/health").json() == {
         "status": "ok",
         "database": True,
-        "model_version": None,
+        "models": {"new_york": None, "elsewhere": None},
     }
 
 
@@ -214,3 +222,15 @@ def test_second_request_does_not_need_the_database() -> None:
     store.read_rows = None  # any use of the database now fails
 
     assert client.get("/forecast", params={"date": "2025-11-02"}).json() == first.json()
+
+
+def test_regions_do_not_mix() -> None:
+    client = make_client(FakeStore())
+    day = {"date": "2025-11-02"}
+
+    # The first answer is kept in memory. It must not be used for another region.
+    assert client.get("/forecast", params=day | {"region": "new_york"}).status_code == 200
+    assert client.get("/forecast", params=day | {"region": "elsewhere"}).status_code == 404
+    unknown = client.get("/forecast", params=day | {"region": "atlantis"})
+    assert unknown.json()["detail"] == "unknown region atlantis, choose from new_york, elsewhere"
+    assert [region["key"] for region in client.get("/regions").json()] == ["new_york", "elsewhere"]
