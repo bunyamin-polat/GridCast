@@ -1,6 +1,6 @@
 # GridCast
 
-GridCast forecasts tomorrow's hourly electricity demand for New York.
+GridCast forecasts tomorrow's hourly electricity demand for two very different grids: the state of New York and the city of Zurich.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
@@ -10,7 +10,8 @@ Every morning at 10:00, a grid planner needs to know how much power the next day
 
 | Source | Used for |
 |---|---|
-| [EIA-930](https://www.eia.gov/electricity/gridmonitor/) | Hourly electricity demand |
+| [EIA-930](https://www.eia.gov/electricity/gridmonitor/) | Hourly electricity demand of New York |
+| [ewz / Stadt Zürich](https://data.stadt-zuerich.ch/dataset/ewz_stromabgabe_netzebenen_stadt_zuerich) (CC0) | Electricity use of the city of Zurich |
 | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) | Weather forecasts as they were made at the time |
 
 ## Regions
@@ -20,8 +21,9 @@ Each region has its own settings file in [`configs/regions/`](configs/regions/),
 | Key | Region |
 |---|---|
 | `new_york` | New York State |
+| `zurich` | City of Zurich |
 
-Commands use New York unless you say otherwise, for example `make forecast REGION=new_york`.
+Commands use New York unless you say otherwise, for example `make forecast REGION=zurich`.
 
 ## Get started
 
@@ -54,6 +56,19 @@ Demand is lowest at mild temperatures and rises when it is hot or cold. It also 
 
 ## Results
 
+Both models were tested once on January-November 2026, a period they had never seen.
+
+| | New York State | City of Zurich |
+|---|---|---|
+| Average demand per hour | 17,000 MWh | 300 MWh |
+| **Average error of GridCast** | **688 MWh (4.0%)** | **8.0 MWh (2.6%)** |
+| Error of the simple forecast | 1,670 MWh (9.5%) | 18.2 MWh (6.0%) |
+| What makes it hard | Air conditioning, a large area | Data that is a week late, local holidays |
+
+The simple forecast is the same hour in the newest week that is known: last week in New York, two weeks ago in Zurich.
+
+### New York
+
 Average error (MAE) in MWh. Average demand is about 17,000 MWh per hour.
 
 | Hours | Same hour last week | GridCast | Change |
@@ -72,6 +87,10 @@ The grid operator's own forecast is better: its error is 460 MWh. It is publishe
 See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by month and for what the model looks at.
 
 **Newer version:** the model now uses the weather of all 11 zones of the state's grid, not only New York City. On the 2025 validation period this lowered the error from 615 to 541 MWh, mostly in summer. On 2-23 December 2026, days that no model had seen, the old and the new version were equal (397 and 394 MWh). The table above is from the first version, because the final test is only used once.
+
+### Zurich
+
+The city publishes its electricity data about a week late, so the model works without the last 8 days. It also learned some local habits: use falls on the Mondays of Sechseläuten and Knabenschiessen, on 2 January, and in the week after Christmas. See [decision 7](docs/adr/0007-zurich-with-late-data.md).
 
 **Known limits:** the model depends on the weather forecast, and it would probably forecast too little in a record heat wave.
 
