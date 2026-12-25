@@ -140,8 +140,10 @@ ON CONFLICT (region, target_time, issue_time) DO UPDATE SET features = EXCLUDED.
 """
 
 READ = """
-SELECT target_time AS time, forecast_mwh, source, model_version, issue_time
+SELECT target_time AS time, forecast_mwh, source, model_version, issue_time,
+       (features ->> 'temperature_c')::float AS temperature_c
 FROM best_forecasts
+LEFT JOIN forecast_inputs USING (region, target_time, issue_time)
 WHERE region = %s AND target_time >= %s AND target_time < %s
 ORDER BY target_time
 """
@@ -179,6 +181,29 @@ FROM (
     WHERE region = %s AND day >= %s AND hours >= 23
     ORDER BY day DESC LIMIT %s
 ) AS newest
+"""
+
+# The newest full days with known demand.
+READ_PERFORMANCE = """
+SELECT min(day) AS first_day, max(day) AS last_day, count(*) AS days,
+       sum(model_error * hours) / sum(hours)                         AS model_error,
+       sum(model_error * hours) / sum(average_demand * hours)        AS model_share,
+       sum(naive_error * hours) / sum(average_demand * hours)        AS naive_share
+FROM (
+    SELECT * FROM daily_errors WHERE region = %s AND hours >= 23 ORDER BY day DESC LIMIT %s
+) AS newest
+"""
+
+READ_KNOWN_HOURS = """
+SELECT target_time AS time, forecast_mwh, demand_mwh
+FROM best_forecasts JOIN actuals USING (region, target_time)
+WHERE region = %s AND target_time >= %s AND target_time < %s
+ORDER BY target_time
+"""
+
+READ_AVERAGE = """
+SELECT avg(forecast_mwh) FROM best_forecasts
+WHERE region = %s AND target_time >= %s AND target_time < %s
 """
 
 READ_INPUTS = """
@@ -283,6 +308,20 @@ class ForecastStore:
         """Return the best forecast for each hour from start up to, but not including, end."""
         with self._connection.cursor(row_factory=dict_row) as cursor:
             return cursor.execute(READ, (self._region, start, end)).fetchall()
+
+    def read_performance(self, days: int) -> dict[str, Any]:
+        """Return the average errors of the newest full days with known demand."""
+        with self._connection.cursor(row_factory=dict_row) as cursor:
+            return cursor.execute(READ_PERFORMANCE, (self._region, days)).fetchone()
+
+    def read_known_hours(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Return forecast and demand for each hour. Demand can still be missing."""
+        with self._connection.cursor(row_factory=dict_row) as cursor:
+            return cursor.execute(READ_KNOWN_HOURS, (self._region, start, end)).fetchall()
+
+    def read_average(self, start: datetime, end: datetime) -> float | None:
+        """Return the average forecast between two moments."""
+        return self._connection.execute(READ_AVERAGE, (self._region, start, end)).fetchone()[0]
 
     def read(self, start: datetime, end: datetime) -> pd.DataFrame:
         """The same as `read_rows`, as a table."""

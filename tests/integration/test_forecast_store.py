@@ -172,9 +172,16 @@ def test_recent_errors_and_unseen_inputs() -> None:
         store.save(pd.Series(110.0, index=hours), ISSUE, "1", "model")
         store.save_actuals(table)
         recent = store.read_recent_errors(date(2026, 1, 2), 28)
+        performance = store.read_performance(days=2)
+        known = store.read_known_hours(hours[0], hours[2])
+        average = store.read_average(hours[0], hours[-1])
         store.save_unseen(date(2026, 1, 2), unseen)
         store.save_unseen(date(2026, 1, 2), unseen.head(0))  # nothing unusual any more
         left = store._connection.execute("SELECT count(*) FROM unseen_inputs").fetchone()
 
     assert recent == {"days": 2, "model_error": 10, "naive_error": 30, "expected_error": 5}
     assert left == (0,)
+    assert (performance["first_day"], performance["days"]) == (date(2026, 1, 2), 2)
+    assert (performance["model_share"], performance["naive_share"]) == (0.1, 0.3)
+    assert [row["demand_mwh"] for row in known] == [100, 100]
+    assert average == 110

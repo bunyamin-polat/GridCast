@@ -35,6 +35,7 @@ class FakeStore:
                 "forecast_mwh": 15_000.04 + number,
                 "source": "fallback" if number < self.fallback_hours else "model",
                 "model_version": "3",
+                "temperature_c": 4.5,
                 "issue_time": forecast_time(DAY, CONFIG.timezone).to_pydatetime(),
             }
             for number, time in enumerate(HOURS)
@@ -53,11 +54,31 @@ class FakeStore:
             }
         )
 
+    def read_performance(self, days: int) -> dict[str, Any]:
+        return {
+            "days": days,
+            "first_day": DAY - dt.timedelta(days=days - 1),
+            "last_day": DAY,
+            "model_error": 410.04,
+            "model_share": 0.0241234,
+            "naive_share": 0.05,
+        }
+
+    def read_average(self, start: dt.datetime, end: dt.datetime) -> float | None:
+        return 16_000.0
+
+    def read_known_hours(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
+        assert (end - start) == dt.timedelta(days=7, hours=1)  # the clocks go back in this week
+        return [{"time": start, "forecast_mwh": 15_000.0, "demand_mwh": None}]
+
     def is_alive(self) -> bool:
         return True
 
 
 class EmptyStore(FakeStore):
+    def read_performance(self, days: int) -> dict[str, Any]:
+        return {"days": 0}
+
     def read_rows(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
         return []
 
@@ -72,7 +93,11 @@ class CoolingModel:
         return 15_000 + 1_000 * features["cooling_degrees"].to_numpy()
 
 
-def make_client(store: FakeStore | Exception, model: Any = None) -> TestClient:  # noqa: ANN401
+def make_client(
+    store: FakeStore | Exception,
+    model: Any = None,  # noqa: ANN401
+    web_page: Path | None = None,
+) -> TestClient:
     @contextmanager
     def open_store(region: str) -> Iterator[FakeStore]:
         if isinstance(store, Exception):
@@ -87,7 +112,7 @@ def make_client(store: FakeStore | Exception, model: Any = None) -> TestClient: 
 
     service = RegionService(CONFIG, CurrentModel(load, refresh_seconds=60))
     regions = {"new_york": service, "elsewhere": service}
-    return TestClient(create_app(regions, open_store, keep_answers_seconds=30))
+    return TestClient(create_app(regions, open_store, 30, web_page))
 
 
 def test_forecast_has_every_hour_in_local_time() -> None:
@@ -252,3 +277,24 @@ def test_metrics_count_answers_by_path_and_status() -> None:
     assert f'{count}{{path="unknown",status="404"}} 2.0' in text
     assert "secret" not in text
     assert "/health" not in text
+
+
+def test_performance_of_the_last_known_days() -> None:
+    client = make_client(FakeStore())
+
+    answer = client.get("/performance").json()
+
+    assert (answer["first_day"], answer["last_day"]) == ("2025-10-20", "2025-11-02")
+    assert (answer["error_share"], answer["simple_error_share"]) == (0.0241, 0.05)
+    assert answer["simple_weeks_back"] == 1
+    assert answer["last_week"][0]["demand_mwh"] is None
+    assert client.get("/performance", params={"region": "elsewhere"}).status_code == 404
+
+
+def test_web_page_is_served_next_to_the_api(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("<h1>GridCast</h1>")
+    client = make_client(FakeStore(), web_page=tmp_path)
+
+    assert client.get("/").text == "<h1>GridCast</h1>"
+    assert client.get("/regions").json()[0]["key"] == "new_york"
+    assert client.get("/nothing-here").status_code == 404
