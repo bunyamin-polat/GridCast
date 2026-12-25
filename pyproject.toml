@@ -13,6 +13,10 @@ dependencies = [
 requires = ["uv_build>=0.11.0,<0.12"]
 build-backend = "uv_build"
 
+[tool.uv]
+# Use uv's own Python everywhere. A Conda Python can bring in old packages from outside the project.
+python-preference = "only-managed"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
