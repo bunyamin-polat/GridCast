@@ -31,7 +31,8 @@ select = ["E", "F", "I", "B", "UP", "SIM", "ANN", "T20", "DTZ"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+# importlib: test files in different folders may have the same name.
+addopts = "-q --strict-markers --import-mode=importlib"
 
 [dependency-groups]
 dev = [
