@@ -132,6 +132,7 @@ class Serving(_Settings):
     max_connections: int = Field(ge=1)
     wait_seconds: float = Field(gt=0)
     model_refresh_seconds: float = Field(ge=0)
+    keep_answers_seconds: float = Field(ge=0)
 
 
 class Paths(_Settings):

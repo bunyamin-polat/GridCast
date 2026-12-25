@@ -132,6 +132,8 @@ serving:
   wait_seconds: 3
   # How often the API checks whether another model was promoted.
   model_refresh_seconds: 60
+  # A new forecast can take this long to appear in the API.
+  keep_answers_seconds: 30
 
 registry:
   tracking_uri: http://localhost:5001

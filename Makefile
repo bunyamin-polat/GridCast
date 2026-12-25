@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop load-test test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -79,3 +79,7 @@ start: .env image  ## Run everything in Docker: services, API and scheduled jobs
 
 stop:  ## Stop the API and the scheduled jobs, but not the services
 	$(COMPOSE) stop api scheduler
+
+load-test:  ## Send 100 requests per second to the running API for one minute
+	uvx --python 3.12 locust@2.48.0 --locustfile tests/load/locustfile.py --headless \
+		--host http://localhost:8000 --users 55 --spawn-rate 55 --run-time 60s --only-summary

@@ -18,6 +18,7 @@ from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.features import change_temperature
 from gridcast.serving.current_model import CurrentModel
+from gridcast.serving.recent_answers import RecentAnswers
 from gridcast.serving.schemas import (
     DayForecastResponse,
     HealthResponse,
@@ -40,6 +41,7 @@ def create_app(
     stop: Callable[[], None] = lambda: None,
 ) -> FastAPI:
     """Build the API. Database and model are passed in, so tests can replace them."""
+    answers = RecentAnswers(config.serving.keep_answers_seconds)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -69,20 +71,24 @@ def create_app(
         hours = hours_in_days(day, day, config.timezone)
         return hours[0].to_pydatetime(), (hours[-1] + pd.Timedelta(hours=1)).to_pydatetime()
 
-    @app.get("/forecast")
+    @app.get("/forecast", response_model=DayForecastResponse)
     def read_forecast(
         date: Annotated[
             dt.date | None, Query(description="Day in New York. Tomorrow when left out.")
         ] = None,
-    ) -> DayForecastResponse:
+    ) -> Response:
         """Return the stored forecast for one day."""
         day = date or dt.datetime.now(config.timezone).date() + dt.timedelta(days=1)
+        answer = answers.get(day)
+        if answer is not None:
+            return Response(answer, media_type="application/json")
+
         with open_store() as store:
             rows = store.read_rows(*day_limits(day))
         if not rows:
             raise HTTPException(404, f"there is no forecast for {day}")
         fallback = any(row["source"] == "fallback" for row in rows)
-        return DayForecastResponse(
+        body = DayForecastResponse(
             date=day,
             source="fallback" if fallback else "model",
             model_version=rows[-1]["model_version"],
@@ -95,6 +101,9 @@ def create_app(
                 for row in rows
             ],
         )
+        answer = body.model_dump_json().encode()
+        answers.save(day, answer)
+        return Response(answer, media_type="application/json")
 
     @app.post("/scenario")
     def ask_what_if(request: ScenarioRequest) -> ScenarioResponse:
