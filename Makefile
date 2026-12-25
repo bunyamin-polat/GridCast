@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -41,7 +41,7 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 .env:
 	cp .env.example .env
 
-up: .env  ## Start Postgres and MLflow (http://localhost:5001)
+up: .env  ## Start Postgres, MLflow (http://localhost:5001) and Prefect (http://localhost:4200)
 	$(COMPOSE) up --detach --wait
 
 down:  ## Stop the services and keep their data
@@ -64,3 +64,6 @@ compare:  ## Compare the stored forecasts with actual demand
 
 retrain:  ## Check the model in use on new data and train a new one when enough data is there
 	uv run python -m gridcast.cli retrain
+
+schedule:  ## Run everything on time, until you stop it (needs `make up`)
+	PREFECT_API_URL=http://localhost:4200/api uv run --env-file .env python pipelines/flows.py

@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. Next: running all of this on a schedule.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. All of this can run on a schedule. Next: an API.
 
 ## Data
 
@@ -22,13 +22,14 @@ make setup   # install Python packages and git hooks
 make data    # download demand and weather data and check them (about 530 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
-make up      # start Postgres and MLflow (http://localhost:5001)
+make up      # start Postgres, MLflow (localhost:5001) and Prefect (localhost:4200)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use
 make forecast # forecast tomorrow and store it in Postgres
 make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
+make schedule # run the jobs below on time, until you stop it
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
@@ -62,6 +63,17 @@ See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by
 
 The forecast for tomorrow is made at 10:00 today. Every model input must be known by then, so demand has to be at least 48 hours old and weather comes from forecasts, not from measurements. A test changes all demand after 10:00 and checks that the inputs stay the same.
 
+## Daily schedule
+
+New York time. The computer must be on, with `make up` and `make schedule` running.
+
+| Time | Job |
+|---|---|
+| 10:00 | Forecast tomorrow |
+| 10:50 | Forecast again, in case yesterday's demand arrived after 10:00 |
+| 11:30 | Compare stored forecasts with actual demand |
+| 12:00 on the 1st of the month | Check whether a new model is better |
+
 ## When something breaks
 
 There is always a forecast for tomorrow:
@@ -69,6 +81,7 @@ There is always a forecast for tomorrow:
 | Problem | What happens |
 |---|---|
 | Yesterday's demand is late | The hours are filled with the day before |
+| The demand source is down | The last downloaded file is used |
 | MLflow is down | The last saved copy of the model is used |
 | No weather, no model, or an impossible result | The forecast is "same hour last week", marked as `fallback` |
 
