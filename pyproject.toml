@@ -5,6 +5,7 @@ description = "Day-ahead hourly electricity demand forecast for New York."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "holidays>=0.111",
     "httpx>=0.29.0",
     "pandas>=3.1.2",
     "pandera>=0.37.1",
@@ -36,6 +37,8 @@ addopts = "-q --strict-markers --import-mode=importlib"
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
