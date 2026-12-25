@@ -1,0 +1,22 @@
+.DEFAULT_GOAL := help
+.PHONY: help setup lint format test check
+
+help:  ## List all commands
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+
+setup:  ## Install Python packages and git hooks
+	uv sync
+	uv run pre-commit install
+
+lint:  ## Check code style and formatting
+	uv run ruff check .
+	uv run ruff format --check .
+
+format:  ## Fix code style and formatting
+	uv run ruff check --fix .
+	uv run ruff format .
+
+test:  ## Run the fast tests
+	uv run pytest
+
+check: lint test  ## Run everything CI runs
