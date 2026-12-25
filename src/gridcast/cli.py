@@ -3,6 +3,7 @@
 import argparse
 import logging
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -15,9 +16,10 @@ from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import clean_demand
 from gridcast.core.features import build_features
 from gridcast.core.weather import clean_weather
-from gridcast.training.backtest import make_blocks, run_backtest
-from gridcast.training.baseline import SeasonalNaive
+from gridcast.training.backtest import Block, make_blocks, run_backtest
 from gridcast.training.evaluate import score_forecasts
+from gridcast.training.models import make_model
+from gridcast.training.tune import tune
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,10 @@ def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
         first=hours[0].date(),
         last=hours[-1].date(),
     )
-    return clean_weather(read_weather(path), hours, settings.max_missing_share)
+    complete_from = hours_in_days(settings.complete_from, settings.complete_from, config.timezone)[
+        0
+    ]
+    return clean_weather(read_weather(path), hours, complete_from, settings.max_missing_share)
 
 
 def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
@@ -59,10 +64,10 @@ def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
     output = config.paths.interim / f"{name}.parquet"
     table.to_parquet(output, index=False)
 
-    missing = table.loc[table.isna().any(axis="columns"), "time"].dt.tz_convert(config.timezone)
-    logger.info("saved %d hours to %s, %d with missing values", len(table), output, len(missing))
-    for time in missing:
-        logger.warning("%s: missing value at %s", name, time)
+    logger.info("saved %d hours to %s", len(table), output)
+    for column, count in table.isna().sum().items():
+        if count > 0:
+            logger.warning("%s: %d hours without a value", column, count)
 
 
 def load_dataset(config: Config, first: date, last: date) -> pd.DataFrame:
@@ -83,10 +88,9 @@ def run_data(config: Config) -> None:
         save_table(load_weather(client, config), "weather", config)
 
 
-def run_validation(config: Config) -> None:
-    """Compare the models on the validation period."""
+def load_validation(config: Config) -> tuple[pd.DataFrame, list[Block]]:
+    """Load the training and validation periods. The test period is not even loaded."""
     split = config.split
-    # The test period is not even loaded.
     dataset = load_dataset(config, split.train.start, split.validation.end)
     blocks = make_blocks(
         split.train.start,
@@ -95,7 +99,19 @@ def run_validation(config: Config) -> None:
         config.backtest.gap_hours,
         config.timezone,
     )
-    forecasts = {"naive": run_backtest(SeasonalNaive, dataset, blocks)}
+    return dataset, blocks
+
+
+def run_validation(config: Config) -> None:
+    """Compare the models on the validation period."""
+    dataset, blocks = load_validation(config)
+    models = {"naive": {}, **config.models.parameters}
+    forecasts = {
+        name: run_backtest(
+            partial(make_model, name, parameters, config.models.seed), dataset, blocks
+        )
+        for name, parameters in models.items()
+    }
     scores = score_forecasts(
         dataset,
         forecasts,
@@ -108,13 +124,23 @@ def run_validation(config: Config) -> None:
     logger.info("validation results\n%s", format_scores(scores))
 
 
+def run_tuning(config: Config) -> None:
+    """Search for better settings for each model on the validation period."""
+    dataset, blocks = load_validation(config)
+    config.paths.reports.mkdir(parents=True, exist_ok=True)
+    for name, space in config.tuning.space.items():
+        results = tune(name, space, config.tuning.trials[name], dataset, blocks, config.models.seed)
+        results.to_csv(config.paths.reports / f"tuning_{name}.csv", index=False)
+        logger.info("%s, best five\n%s", name, results.head(5).to_string(index=False))
+
+
 def format_scores(scores: pd.DataFrame) -> str:
     """Round the scores for reading."""
     table = scores.assign(mape=(scores["mape"] * 100).round(1))
     return table.round({"mae": 0, "rmse": 0, "p90": 0}).to_string(index=False)
 
 
-COMMANDS = {"data": run_data, "backtest": run_validation}
+COMMANDS = {"data": run_data, "backtest": run_validation, "tune": run_tuning}
 
 
 def main() -> None:

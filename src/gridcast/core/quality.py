@@ -17,6 +17,8 @@ def select_hours(table: pd.DataFrame, hours: pd.DatetimeIndex) -> pd.DataFrame:
 
 def check_missing(table: pd.DataFrame, max_share: float) -> None:
     """Fail if a column has too many missing values."""
+    if table.empty:
+        raise DataQualityError("there are no hours to check")
     for column, share in table.isna().mean().items():
         if share > max_share:
             raise DataQualityError(

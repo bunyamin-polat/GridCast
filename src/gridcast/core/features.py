@@ -17,6 +17,8 @@ from gridcast.core.quality import select_hours
 # 48 hours back is always known, also on days when the clocks change.
 SAFE_LAG_HOURS = 48
 
+TEMPERATURE_WINDOW_HOURS = 24
+
 
 class FeatureSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -86,7 +88,18 @@ def _is_holiday(local: pd.DatetimeIndex, names: tuple[str, ...]) -> np.ndarray:
 def _weather_features(
     weather: pd.DataFrame, hours: pd.DatetimeIndex, settings: FeatureSettings
 ) -> pd.DataFrame:
-    features = select_hours(weather, hours).set_index("time")
+    # The day before is needed for the average temperature.
+    with_history = pd.date_range(
+        hours.min() - pd.Timedelta(hours=TEMPERATURE_WINDOW_HOURS - 1), hours.max(), freq="h"
+    )
+    weather = select_hours(weather, with_history).set_index("time")
+    # Buildings heat up and cool down slowly, so the hours before matter too.
+    average = weather["temperature_c"].rolling(
+        TEMPERATURE_WINDOW_HOURS, min_periods=TEMPERATURE_WINDOW_HOURS // 2
+    )
+    weather["temperature_mean_24h"] = average.mean()
+
+    features = weather.reindex(hours)
     temperature = features["temperature_c"]
     # Demand rises on both sides of a mild temperature. Two separate features let a linear
     # model learn a different slope for each side.

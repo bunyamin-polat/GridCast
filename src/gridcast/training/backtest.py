@@ -50,8 +50,8 @@ def feature_columns(dataset: pd.DataFrame) -> list[str]:
 
 
 def fit(model: Model, dataset: pd.DataFrame) -> Model:
-    """Train a model on the hours that have actual demand."""
-    known = dataset[dataset[TARGET].notna()]
+    """Train a model on the hours that have actual demand and a temperature forecast."""
+    known = dataset[dataset[[TARGET, "temperature_c"]].notna().all(axis="columns")]
     model.fit(known[feature_columns(dataset)], known[TARGET])
     return model
 
