@@ -21,5 +21,5 @@ test:  ## Run the fast tests
 
 check: lint test  ## Run everything CI runs
 
-data:  ## Download demand data and check it
+data:  ## Download demand and weather data and check them
 	uv run python -m gridcast.cli data

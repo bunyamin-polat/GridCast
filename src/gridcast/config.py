@@ -66,6 +66,14 @@ class Demand(_Settings):
     max_missing_share: float = Field(ge=0, le=1)
 
 
+class Weather(_Settings):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    model: str
+    period: Period
+    max_missing_share: float = Field(ge=0, le=1)
+
+
 class Paths(_Settings):
     raw: Path
     interim: Path
@@ -75,6 +83,7 @@ class Config(_Settings):
     timezone: ZoneInfo
     split: Split
     demand: Demand
+    weather: Weather
     paths: Paths
 
 

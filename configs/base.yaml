@@ -16,6 +16,15 @@ demand:
   # Loading fails if more than this share of hours is missing.
   max_missing_share: 0.005
 
+weather:
+  # One point in New York City, where much of the state's demand is.
+  latitude: 40.71
+  longitude: -74.01
+  # One model for the whole period. "gfs_seamless" mixes in a model that is being retired.
+  model: gfs_global
+  period: {start: 2024-02-01, end: 2026-11-30}
+  max_missing_share: 0.005
+
 paths:
   raw: data/raw
   interim: data/interim
