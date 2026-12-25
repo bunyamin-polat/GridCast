@@ -3,7 +3,8 @@
 import os
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import psycopg
@@ -185,3 +186,26 @@ def test_recent_errors_and_unseen_inputs() -> None:
     assert (performance["model_share"], performance["naive_share"]) == (0.1, 0.3)
     assert [row["demand_mwh"] for row in known] == [100, 100]
     assert average == 110
+
+
+@pytest.mark.usefixtures("_schema")
+def test_delay_of_the_newest_demand() -> None:
+    zurich = ZoneInfo("Europe/Zurich")
+    # The newest full day is 18 December: its last hour starts at 23:00.
+    newest = datetime(2026, 12, 18, 23, tzinfo=zurich)
+    checks = {
+        datetime(2026, 12, 22, 0, 30, tzinfo=zurich): newest - timedelta(days=1),  # too early
+        datetime(2026, 12, 22, 10, tzinfo=zurich): newest,
+        datetime(2026, 12, 22, 11, 30, tzinfo=zurich): newest + timedelta(days=1),  # after it
+        # Half of the next day has arrived, so the newest full day stays the same.
+        datetime(2026, 12, 23, 10, tzinfo=zurich): newest + timedelta(hours=12),
+    }
+    with open_store("zurich") as store:
+        store.save_region("City of Zurich", "Europe/Zurich", 7)
+        for checked_at, hour in checks.items():
+            store.save_arrival(hour, checked_at)
+        rows = store._connection.execute(
+            "SELECT day::text, days_behind FROM demand_delays ORDER BY day"
+        ).fetchall()
+
+    assert rows == [("2026-12-22", 4), ("2026-12-23", 5)]

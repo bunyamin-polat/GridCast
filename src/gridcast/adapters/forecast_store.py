@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS unseen_inputs (
     limit_seen double precision NOT NULL,
     PRIMARY KEY (region, target_day, feature)
 );
+
+-- The newest demand that was published each time a job looked. After some weeks, this shows how
+-- late the source really is, and which lag is safe.
+CREATE TABLE IF NOT EXISTS demand_arrivals (
+    region      text        NOT NULL,
+    checked_at  timestamptz NOT NULL,
+    newest_hour timestamptz NOT NULL,  -- start of the newest hour with a value
+    PRIMARY KEY (region, checked_at)
+);
 """
 
 CREATE_VIEWS = """
@@ -90,6 +99,20 @@ JOIN best_forecasts USING (region, target_time)
 JOIN regions USING (region)
 WHERE demand_mwh IS NOT NULL
 GROUP BY 1, 2;
+
+-- How old the newest full day was when the daily forecast was made: 1 means yesterday. Checks
+-- before 10:00 are left out, because more data can still arrive before the forecast.
+CREATE OR REPLACE VIEW demand_delays AS
+SELECT DISTINCT ON (region, day)
+       region, day, checked_at, day - newest_day AS days_behind
+FROM (
+    SELECT region, checked_at,
+           (checked_at AT TIME ZONE timezone)::date                                AS day,
+           ((newest_hour + interval '1 hour') AT TIME ZONE timezone)::date - 1     AS newest_day
+    FROM demand_arrivals JOIN regions USING (region)
+    WHERE (checked_at AT TIME ZONE timezone)::time >= '10:00'
+) AS checks
+ORDER BY region, day, checked_at;
 """
 
 # Two jobs can start at the same moment. The lock makes one wait until the other is done.
@@ -286,6 +309,14 @@ class ForecastStore:
         ]
         with self._connection.cursor() as cursor:
             cursor.executemany(SAVE_ACTUALS, rows)
+
+    def save_arrival(self, newest_hour: datetime, checked_at: datetime) -> None:
+        """Remember which demand was the newest at this moment."""
+        self._connection.execute(
+            "INSERT INTO demand_arrivals (region, checked_at, newest_hour) VALUES (%s, %s, %s)"
+            " ON CONFLICT DO NOTHING",
+            (self._region, checked_at, newest_hour),
+        )
 
     def save_unseen(self, day: date, unseen: pd.DataFrame) -> None:
         """Replace the unusual inputs that were found for one forecast day."""

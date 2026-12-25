@@ -7,6 +7,7 @@ from gridcast.core.demand import (
     clean_recent_demand,
     fill_missing_hours,
     hide_unpublished,
+    newest_known_hour,
 )
 from gridcast.core.quality import DataQualityError
 
@@ -70,6 +71,13 @@ def test_demand_is_known_one_hour_after_the_hour_ends() -> None:
 
     # At 03:00, the hour from 01:00 to 02:00 is the last one published.
     assert demand["demand_mwh"].isna().tolist() == [False, False, True, True]
+
+
+def test_newest_known_hour_ignores_hours_without_a_value() -> None:
+    demand = clean_recent_demand(make_raw([15_000, 16_000, None, None]), HOURS, 5_000, 45_000)
+
+    assert newest_known_hour(demand) == HOURS[1]
+    assert newest_known_hour(demand.assign(demand_mwh=float("nan"))) is None
 
 
 def test_missing_hours_take_the_value_of_the_day_before() -> None:
