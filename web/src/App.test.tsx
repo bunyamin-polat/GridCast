@@ -15,6 +15,8 @@ const hours = (base: number) =>
     temperature_c: 5,
   }))
 
+const MADE = { model_version: '1', issued_at: '2026-12-25T10:00:00+01:00' }
+
 const PERFORMANCE = {
   recent_average_mwh: 250,
   first_day: '2026-12-08',
@@ -30,6 +32,15 @@ const PERFORMANCE = {
   ],
 }
 
+/** Nine days. The forecast is always 200, and real use is 200 plus the day of the month. */
+const HISTORY = Array.from({ length: 9 }, (_, index) => index + 10).flatMap((date) =>
+  hours(200).map(({ time }) => ({
+    time: time.replace('-26T', `-${date}T`),
+    forecast_mwh: 200,
+    demand_mwh: 200 + date,
+  })),
+)
+
 type Answer = { status?: number; body?: unknown }
 let answer: (address: string, body: { temperature_change_c?: number }) => Answer
 const asked: string[] = []
@@ -39,13 +50,14 @@ beforeEach(() => {
   answer = (address, body) => {
     if (address === '/regions') return { body: REGIONS }
     if (address.startsWith('/performance')) return { body: PERFORMANCE }
+    if (address.startsWith('/history')) return { body: { hours: HISTORY } }
     if (address.startsWith('/scenario')) {
       const effect = -2 * (body.temperature_change_c ?? 0)
       const changed = hours(200).map((hour) => ({ ...hour, scenario_mwh: hour.forecast_mwh + effect }))
       return { body: { average_change_mwh: effect, hours: changed } }
     }
     const base = address.includes('new_york') ? 16_000 : 200
-    return { body: { date: '2026-12-26', source: 'model', hours: hours(base) } }
+    return { body: { date: '2026-12-26', source: 'model', ...MADE, hours: hours(base) } }
   }
   vi.stubGlobal('fetch', async (address: string, options?: RequestInit) => {
     asked.push(address)
@@ -68,6 +80,7 @@ test('says when most electricity is used, and starts with Zurich', async () => {
   )
   expect(screen.getByText('Tomorrow, Saturday 26 December')).toBeTruthy()
   expect(screen.getByText('300 MWh')).toBeTruthy()
+  expect(screen.getByText('Model 1, made 25 December at 10:00')).toBeTruthy()
   expect(screen.getByText(/quiet: about 18% less/)).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Lately, the forecast was off by 2.4% on average' })).toBeTruthy()
   expect(screen.getByText(/50% smaller than with a simple rule: take the value from the same hour two weeks ago/)).toBeTruthy()
@@ -122,11 +135,12 @@ test('a fallback is explained, and there is no what-if without the model', async
   const normal = answer
   answer = (address, body) =>
     address.startsWith('/forecast')
-      ? { body: { date: '2026-12-26', source: 'fallback', hours: hours(200).map((h) => ({ ...h, temperature_c: null })) } }
+      ? { body: { date: '2026-12-26', source: 'fallback', ...MADE, hours: hours(200).map((h) => ({ ...h, temperature_c: null })) } }
       : normal(address, body)
   render(<App />)
 
   expect(await screen.findByText(/The model could not run/)).toBeTruthy()
+  expect(screen.getByText(/^Simple forecast, made/)).toBeTruthy()
   expect(screen.queryByRole('slider')).toBeNull()
   expect(screen.queryByText('Weather forecast')).toBeNull()
 })
@@ -151,8 +165,52 @@ test('does not say it once all shown days are real daily forecasts', async () =>
   const usual = answer
   const week = [{ time: '2026-12-26T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 }]
   answer = (address, body) =>
-    address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)
+    address.startsWith('/performance')
+      ? { body: { ...PERFORMANCE, last_week: week } }
+      : address.startsWith('/history')
+        ? { status: 503 }
+        : usual(address, body)
   render(<App />)
-  await screen.findByText('The last week with known data')
+  await screen.findByRole('heading', { name: 'Saturday 26 December' })
   expect(screen.queryByText(/calculated later/)).toBeNull()
+})
+
+test('the average day is only drawn when every hour of it is known', async () => {
+  const usual = answer
+  const week = hours(180).map(({ time, forecast_mwh }) => ({
+    time: time.replace('-26T', '-18T'),
+    forecast_mwh,
+    demand_mwh: forecast_mwh,
+  }))
+  answer = (address, body) =>
+    address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)
+  const { unmount } = render(<App />)
+  expect(await screen.findByText(/^Average day, 18 December/)).toBeTruthy()
+  expect(screen.getByText('+11% to average, 5 °C')).toBeTruthy()
+  unmount()
+
+  answer = usual
+  render(<App />)
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.queryByText(/^Average day/)).toBeNull()
+})
+
+test('past weeks and days show the forecast next to real use', async () => {
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '12 December to 18 December' })).toBeTruthy()
+
+  // The oldest week only has the two days that are left.
+  fireEvent.click(await screen.findByRole('button', { name: 'Earlier week' }))
+  expect(screen.getByRole('heading', { name: '10 December to 11 December' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Earlier week' })).toHaveProperty('disabled', true)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+  expect(screen.getByRole('heading', { name: 'Friday 18 December' })).toBeTruthy()
+  expect(screen.getByText('5,232')).toBeTruthy() // 24 hours of 218
+  expect(screen.getByText('4,800')).toBeTruthy() // 24 hours of 200
+  expect(screen.getByText('8.3%')).toBeTruthy() // 18 / 218
+  expect(screen.getByRole('button', { name: 'Later day' })).toHaveProperty('disabled', true)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier day' }))
+  expect(screen.getByRole('heading', { name: 'Thursday 17 December' })).toBeTruthy()
 })

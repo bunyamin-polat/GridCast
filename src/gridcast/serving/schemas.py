@@ -49,6 +49,11 @@ class PerformanceResponse(BaseModel):
     last_week: list[KnownHour] = Field(description="The last seven days with known demand")
 
 
+class HistoryResponse(BaseModel):
+    region: str
+    hours: list[KnownHour] = Field(description="Forecast and real use, up to 28 known days")
+
+
 class ScenarioRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

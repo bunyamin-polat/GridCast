@@ -7,6 +7,8 @@ export type Hour = { time: string; forecast_mwh: number; temperature_c: number |
 export type Forecast = {
   date: string
   source: 'model' | 'fallback'
+  model_version: string
+  issued_at: string
   hours: Hour[]
 }
 
@@ -44,6 +46,8 @@ async function ask<T>(address: string, options?: RequestInit): Promise<T> {
 }
 
 export const readRegions = () => ask<Region[]>('/regions')
+
+export const readHistory = (region: string) => ask<{ hours: KnownHour[] }>(`/history?region=${region}`)
 
 export const readPerformance = (region: string) => ask<Performance>(`/performance?region=${region}`)
 

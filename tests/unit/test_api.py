@@ -68,7 +68,8 @@ class FakeStore:
         return 16_000.0
 
     def read_known_hours(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
-        assert (end - start) == dt.timedelta(days=7, hours=1)  # the clocks go back in this week
+        # The clocks go back on the last day, so there is one hour more.
+        assert end - start in (dt.timedelta(days=7, hours=1), dt.timedelta(days=28, hours=1))
         return [{"time": start, "forecast_mwh": 15_000.0, "demand_mwh": None}]
 
     def is_alive(self) -> bool:
@@ -289,6 +290,19 @@ def test_performance_of_the_last_known_days() -> None:
     assert answer["simple_weeks_back"] == 1
     assert answer["last_week"][0]["demand_mwh"] is None
     assert client.get("/performance", params={"region": "elsewhere"}).status_code == 404
+
+
+def test_history_has_forecast_and_real_use() -> None:
+    client = make_client(FakeStore())
+
+    answer = client.get("/history").json()
+
+    assert answer["region"] == "new_york"
+    # 28 days end on 2 November, so the first one is 6 October.
+    assert answer["hours"] == [
+        {"time": "2025-10-06T00:00:00-04:00", "forecast_mwh": 15_000.0, "demand_mwh": None}
+    ]
+    assert client.get("/history", params={"region": "zurich"}).status_code == 404
 
 
 def test_web_page_is_served_next_to_the_api(tmp_path: Path) -> None:

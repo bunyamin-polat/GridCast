@@ -7,6 +7,6 @@ const api = 'http://localhost:8000'
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/regions': api, '/forecast': api, '/performance': api, '/scenario': api } },
+  server: { proxy: { '/regions': api, '/forecast': api, '/performance': api, '/history': api, '/scenario': api } },
   test: { environment: 'jsdom' },
 })

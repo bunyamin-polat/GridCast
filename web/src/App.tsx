@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Accuracy } from './Accuracy'
 import { type Forecast, type Performance, readNextForecast, readPerformance, readRegions, type Region } from './api'
+import { clock, longDay } from './format'
 import { HowItWorks } from './HowItWorks'
 import { NextDay } from './NextDay'
 import { REGION_TEXT } from './text'
@@ -50,8 +51,18 @@ export function App() {
 
   return (
     <>
-      <header className="band">
-        <p className="name">GridCast</p>
+      <header>
+        <div className="band">
+        <a className="name" href={`#${region?.key ?? ''}`} onClick={() => window.scrollTo(0, 0)}>
+          <img src="/icon.svg" alt="" width="26" height="26" />
+          GridCast
+        </a>
+        {ready && (
+          <p className={data.forecast.source === 'model' ? 'status' : 'status warning'}>
+            {data.forecast.source === 'model' ? `Model ${data.forecast.model_version}` : 'Simple forecast'}, made{' '}
+            {longDay(data.forecast.issued_at)} at {clock(data.forecast.issued_at)}
+          </p>
+        )}
         <div className="regions" role="group" aria-label="Choose a place">
           {regions.map(({ key }) => (
             <button
@@ -68,6 +79,7 @@ export function App() {
             </button>
           ))}
         </div>
+        </div>
       </header>
       <main aria-busy={!ready && !failed}>
         {failed ? (
@@ -78,10 +90,10 @@ export function App() {
         ) : ready ? (
           <>
             <NextDay key={data.region} {...data} />
+            {data.performance && <Accuracy region={data.region} performance={data.performance} />}
             {data.forecast.source === 'model' && (
               <WhatIf key={`${data.region} ${data.forecast.date}`} region={data.region} forecast={data.forecast} />
             )}
-            {data.performance && <Accuracy region={data.region} performance={data.performance} />}
             <HowItWorks region={data.region} />
           </>
         ) : (
