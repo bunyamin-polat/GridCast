@@ -174,7 +174,7 @@ Open http://localhost:3000/d/gridcast to see both regions at a glance:
 
 - Is tomorrow's forecast ready, and does it come from the model?
 - How large was the error on the last days, next to the simple forecast?
-- Is the demand data late?
+- Is the demand data late, and how late was it on each day?
 - How fast is the API, and does it have errors?
 
 The numbers about forecasts are updated by the daily `compare` job.
