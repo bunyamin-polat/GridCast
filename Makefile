@@ -43,8 +43,9 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 .env:
 	cp .env.example .env
 
-up: .env  ## Start Postgres, MLflow (http://localhost:5001) Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
+up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
 	$(COMPOSE) up --detach --wait
+	$(COMPOSE) exec -T postgres sh /opt/create-reader.sh
 
 down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down
@@ -76,7 +77,7 @@ api:  ## Start the API on http://localhost:8000 (try it on /docs, needs `make up
 image:  ## Build the Docker image
 	docker build --build-arg CODE_VERSION=$$(git rev-parse HEAD) --tag gridcast:local .
 
-start: .env image  ## Run everything in Docker: services, API and scheduled jobs
+start: image up  ## Run everything in Docker: services, API and scheduled jobs
 	$(COMPOSE) --profile app up --detach --wait
 
 stop:  ## Stop the API and the scheduled jobs, but not the services

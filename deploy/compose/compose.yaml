@@ -10,12 +10,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
       POSTGRES_DB: gridcast
+      READER_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
     ports:
       # 5434, because 5432 and 5433 are often used by other Postgres servers.
       - "127.0.0.1:5434:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./create-mlflow-database.sql:/docker-entrypoint-initdb.d/create-mlflow-database.sql:ro
+      - ./create-reader.sh:/opt/create-reader.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d mlflow"]
       interval: 3s
@@ -96,8 +98,20 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
 
+  prometheus:
+    # Asks the API for its numbers every 15 seconds and keeps them for 30 days.
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./prometheus/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus-data:/prometheus
+
   grafana:
-    # Shows logs, and later numbers and alerts. Nobody has to log in, so keep it on 127.0.0.1.
+    # Shows logs and numbers. Nobody has to log in, so keep it on 127.0.0.1.
     image: grafana/grafana:13.4.0
     restart: unless-stopped
     environment:
@@ -109,6 +123,8 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_LOG_LEVEL: warn
+      # Can only read. Everybody who opens Grafana can send queries.
+      READER_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
     ports:
       - "127.0.0.1:3000:3000"
@@ -171,6 +187,7 @@ volumes:
   mlflow-artifacts:
   prefect-data:
   loki-data:
+  prometheus-data:
   alloy-data:
   grafana-data:
   api-data:

@@ -19,6 +19,7 @@ from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.features import change_temperature
 from gridcast.serving.current_model import CurrentModel
+from gridcast.serving.metrics import add_metrics
 from gridcast.serving.recent_answers import RecentAnswers
 from gridcast.serving.schemas import (
     DayForecastResponse,
@@ -69,6 +70,7 @@ def create_app(
         "demand data by EIA (New York) and ewz / Stadt Zürich (Zurich, CC0).",
         lifespan=lifespan,
     )
+    add_metrics(app)
 
     @app.exception_handler(psycopg.OperationalError)
     @app.exception_handler(PoolTimeout)
