@@ -5,3 +5,17 @@ split:
   train: {start: 2024-02-01, end: 2025-01-31}
   validation: {start: 2025-02-01, end: 2025-12-31}
   test: {start: 2026-01-01, end: 2026-11-30}
+
+demand:
+  region: NYIS
+  # Starts before the training period, so the longest lag (336 hours) exists on its first day.
+  period: {start: 2024-01-15, end: 2026-11-30}
+  # Hourly demand in 2024 and 2025 was between 11,000 and 32,000 MWh. Values far outside that
+  # are errors in the source, such as zeros, and are marked as missing.
+  plausible_mwh: {min: 5000, max: 45000}
+  # Loading fails if more than this share of hours is missing.
+  max_missing_share: 0.005
+
+paths:
+  raw: data/raw
+  interim: data/interim
