@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
@@ -51,6 +51,19 @@ CREATE TABLE IF NOT EXISTS actuals (
     operator_mwh double precision,
     PRIMARY KEY (region, target_time)
 );
+-- The error of the model in its test, for the same month.
+ALTER TABLE actuals ADD COLUMN IF NOT EXISTS expected_error double precision;
+
+-- Inputs of a forecast that are outside everything the model has learned from.
+CREATE TABLE IF NOT EXISTS unseen_inputs (
+    region     text             NOT NULL,
+    target_day date             NOT NULL,
+    feature    text             NOT NULL,
+    hours      int              NOT NULL,
+    value      double precision NOT NULL,
+    limit_seen double precision NOT NULL,
+    PRIMARY KEY (region, target_day, feature)
+);
 """
 
 CREATE_VIEWS = """
@@ -70,7 +83,8 @@ SELECT region,
        avg(abs(forecast_mwh - demand_mwh))       AS model_error,
        avg(abs(naive_mwh - demand_mwh))          AS naive_error,
        avg(abs(operator_mwh - demand_mwh))       AS operator_error,
-       bool_or(source = 'fallback')              AS used_fallback
+       bool_or(source = 'fallback')              AS used_fallback,
+       avg(expected_error)                       AS expected_error
 FROM actuals
 JOIN best_forecasts USING (region, target_time)
 JOIN regions USING (region)
@@ -140,11 +154,31 @@ ON CONFLICT (region) DO UPDATE SET name = EXCLUDED.name,
 """
 
 SAVE_ACTUALS = """
-INSERT INTO actuals (region, target_time, demand_mwh, naive_mwh, operator_mwh)
-VALUES (%s, %s, %s, %s, %s)
+INSERT INTO actuals
+    (region, target_time, demand_mwh, naive_mwh, operator_mwh, expected_error)
+VALUES (%s, %s, %s, %s, %s, %s)
 ON CONFLICT (region, target_time) DO UPDATE SET demand_mwh = EXCLUDED.demand_mwh,
                                                 naive_mwh = EXCLUDED.naive_mwh,
-                                                operator_mwh = EXCLUDED.operator_mwh
+                                                operator_mwh = EXCLUDED.operator_mwh,
+                                                expected_error = EXCLUDED.expected_error
+"""
+
+SAVE_UNSEEN = """
+INSERT INTO unseen_inputs (region, target_day, feature, hours, value, limit_seen)
+VALUES (%s, %s, %s, %s, %s, %s)
+"""
+
+# Only full days that came after the training of the model in use.
+READ_RECENT_ERRORS = """
+SELECT count(*) AS days,
+       sum(model_error * hours) / sum(hours)    AS model_error,
+       sum(naive_error * hours) / sum(hours)    AS naive_error,
+       sum(expected_error * hours) / sum(hours) AS expected_error
+FROM (
+    SELECT * FROM daily_errors
+    WHERE region = %s AND day >= %s AND hours >= 23
+    ORDER BY day DESC LIMIT %s
+) AS newest
 """
 
 READ_INPUTS = """
@@ -220,13 +254,30 @@ class ForecastStore:
 
     def save_actuals(self, table: pd.DataFrame) -> None:
         """Save demand and the forecasts of others. The index holds the start of each hour."""
-        columns = ["demand_mwh", "naive_mwh", "operator_mwh"]
+        columns = ["demand_mwh", "naive_mwh", "operator_mwh", "expected_error"]
         rows = [
             (self._region, time.to_pydatetime(), *(None if pd.isna(x) else float(x) for x in row))
             for time, *row in table.reindex(columns=columns).itertuples()
         ]
         with self._connection.cursor() as cursor:
             cursor.executemany(SAVE_ACTUALS, rows)
+
+    def save_unseen(self, day: date, unseen: pd.DataFrame) -> None:
+        """Replace the unusual inputs that were found for one forecast day."""
+        self._connection.execute(
+            "DELETE FROM unseen_inputs WHERE region = %s AND target_day = %s", (self._region, day)
+        )
+        rows = [
+            (self._region, day, row.feature, row.hours, float(row.value), float(row.limit_seen))
+            for row in unseen.itertuples()
+        ]
+        with self._connection.cursor() as cursor:
+            cursor.executemany(SAVE_UNSEEN, rows)
+
+    def read_recent_errors(self, first: date, days: int) -> dict[str, Any]:
+        """Return the average errors of the newest known days, from `first` on."""
+        with self._connection.cursor(row_factory=dict_row) as cursor:
+            return cursor.execute(READ_RECENT_ERRORS, (self._region, first, days)).fetchone()
 
     def read_rows(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         """Return the best forecast for each hour from start up to, but not including, end."""

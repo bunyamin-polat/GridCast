@@ -15,7 +15,7 @@ from prefect.schedules import Cron
 
 from gridcast.config import Config, load_all_configs, load_config
 from gridcast.jobs.forecasting import run_comparison, run_forecast
-from gridcast.jobs.retraining import run_retraining
+from gridcast.jobs.retraining import needs_new_model, run_retraining
 from gridcast.logs import make_handler, run_job
 
 # Prefect replaces the normal log settings, so our own messages get their own output for Loki.
@@ -32,8 +32,11 @@ def forecast_flow(region: str) -> None:
 
 @flow(name="compare", retries=2, retry_delay_seconds=300, timeout_seconds=600)
 def compare_flow(region: str) -> None:
-    """Compare stored forecasts with actual demand."""
-    run_job("compare", run_comparison, load_config(region))
+    """Compare stored forecasts with actual demand. Bad weeks start a new competition."""
+    config = load_config(region)
+    run_job("compare", run_comparison, config)
+    if needs_new_model(config):
+        run_job("retrain", run_retraining, config)
 
 
 @flow(name="retrain", retries=1, retry_delay_seconds=600, timeout_seconds=1800)
