@@ -51,6 +51,28 @@ services:
       timeout: 5s
       retries: 24
 
+  prefect:
+    # Keep this version the same as prefect in pyproject.toml.
+    image: prefecthq/prefect:3.9.8-python3.12
+    environment:
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      PREFECT_HOME: /data
+    command: prefect server start --host 0.0.0.0
+    ports:
+      - "127.0.0.1:4200:4200"
+    volumes:
+      - prefect-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:4200/api/health")
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
 volumes:
   postgres-data:
   mlflow-artifacts:
+  prefect-data:
