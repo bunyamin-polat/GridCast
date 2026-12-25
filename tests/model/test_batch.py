@@ -85,7 +85,7 @@ def test_any_problem_ends_in_last_weeks_demand(broken: dict[str, Any]) -> None:
 
     assert (forecast.source, forecast.model_version) == ("fallback", "naive")
     assert forecast.problem is not None
-    pd.testing.assert_series_equal(forecast.values, naive_forecast(make_demand(), HOURS))
+    pd.testing.assert_series_equal(forecast.values, naive_forecast(make_demand(), HOURS, 48))
 
 
 def test_a_late_day_of_demand_still_gives_a_model_forecast() -> None:
@@ -108,8 +108,8 @@ def test_naive_forecast_goes_back_further_when_last_week_is_missing() -> None:
     demand = make_demand().set_index("time")["demand_mwh"]
     demand[HOURS[0] - pd.Timedelta(weeks=1)] = np.nan
 
-    forecast = naive_forecast(demand.reset_index(), HOURS)
+    forecast = naive_forecast(demand.reset_index(), HOURS, 48)
 
     assert forecast.iloc[0] == demand[HOURS[0] - pd.Timedelta(weeks=2)]
     with pytest.raises(DataQualityError, match="no demand in earlier weeks"):
-        naive_forecast(make_demand().tail(48), HOURS)
+        naive_forecast(make_demand().tail(48), HOURS, 48)

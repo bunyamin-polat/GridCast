@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
+from math import ceil
 
 import pandas as pd
 
@@ -51,7 +52,7 @@ def run_backfill(config: Config) -> None:
     It starts with the first day the model in use has not seen, and ends today.
     """
     champion = load_champion(config)
-    first, last = first_fair_day(champion), today(config)
+    first, last = first_fair_day(champion, config.features.safe_lag_hours), today(config)
     if first > last:
         logger.info("model version %s has no past days to forecast yet", champion.version)
         return
@@ -77,7 +78,8 @@ def run_backfill(config: Config) -> None:
 
 def run_comparison(config: Config) -> None:
     """Compare the stored forecasts of the model in use with actual demand."""
-    first, last = first_fair_day(load_champion(config)), today(config)
+    champion = load_champion(config)
+    first, last = first_fair_day(champion, config.features.safe_lag_hours), today(config)
     if first > last:
         logger.info("there is nothing to compare yet")
         return
@@ -88,18 +90,16 @@ def run_comparison(config: Config) -> None:
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
     actual = demand.set_index("time")["demand_mwh"].reindex(hours)
-    result = compare_forecasts(
-        actual,
-        {
-            "stored": stored.set_index("time")["forecast_mwh"],
-            "naive": naive_forecast(demand, hours),
-            "operator": operator.set_index("time")["operator_mwh"],
-        },
-        config.timezone,
-    )
+    forecasts = {
+        "stored": stored.set_index("time")["forecast_mwh"],
+        "naive": naive_forecast(demand, hours, config.features.safe_lag_hours),
+    }
+    if operator is not None:
+        forecasts["operator"] = operator.set_index("time")["operator_mwh"]
+    result = compare_forecasts(actual, forecasts, config.timezone)
     config.reports.mkdir(parents=True, exist_ok=True)
     result.to_csv(config.reports / "comparison.csv", index=False)
-    logger.info("average error (MWh)\n%s", result.round(0).to_string(index=False))
+    logger.info("average error (MWh)\n%s", result.round(1).to_string(index=False))
 
 
 def today(config: Config) -> date:
@@ -110,12 +110,14 @@ def history_start(config: Config, day: date) -> date:
     return day - timedelta(days=config.forecast.history_days)
 
 
-def first_fair_day(champion: RegisteredModel) -> date:
-    """Return the first day whose forecast is made after the model's training data ends.
+def first_fair_day(champion: RegisteredModel, safe_lag_hours: int) -> date:
+    """Return the first day whose forecast could be made with this model.
 
-    The forecast for a day is made at 10:00 the day before, so that day must be unseen too.
+    The training data must be published before the forecast is made. In New York the forecast for
+    2 December can use a model trained until 30 November. In Zurich that takes six days longer.
     """
-    return date.fromisoformat(champion.tags["trained_until"]) + timedelta(days=2)
+    days = timedelta(days=ceil(safe_lag_hours / 24))
+    return date.fromisoformat(champion.tags["trained_until"]) + days
 
 
 def load_champion(config: Config) -> RegisteredModel:

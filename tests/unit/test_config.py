@@ -62,8 +62,18 @@ def copy_configs(folder: Path, region_change: tuple[str, str]) -> Path:
         (("timezone:", "timezon:"), "timezon"),
         (("[2025-02-01, ", "[2025-03-01, "), "must cover exactly the validation period"),
         (("key: new_york", "key: ../secret"), "region.key"),
+        (("published_after_hours: 2", "published_after_hours: 30"), "published too late"),
+        (("history_days: 23", "history_days: 15"), "history_days must be at least 22"),
+        (("gap_hours: 48", "gap_hours: 24"), "backtest gap must be at least"),
     ],
-    ids=["misspelled setting", "backtest starts late", "unsafe key"],
+    ids=[
+        "misspelled setting",
+        "backtest starts late",
+        "unsafe key",
+        "demand too late",
+        "too little history",
+        "gap too short",
+    ],
 )
 def test_wrong_settings_are_rejected(tmp_path: Path, change: tuple[str, str], message: str) -> None:
     with pytest.raises(ValidationError, match=message):

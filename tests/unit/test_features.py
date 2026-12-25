@@ -7,15 +7,23 @@ import pytest
 from pydantic import ValidationError
 
 from gridcast.core.calendar import forecast_time, hours_in_days
-from gridcast.core.features import FeatureSettings, build_features, change_temperature
+from gridcast.core.features import (
+    FeatureSettings,
+    _special_day_features,
+    build_features,
+    change_temperature,
+)
 from gridcast.core.quality import DataQualityError
 
 NEW_YORK = ZoneInfo("America/New_York")
 SETTINGS = FeatureSettings(
+    safe_lag_hours=48,
     demand_lags=(48, 168),
     demand_windows=(24,),
     heating_below_c=12,
     cooling_above_c=17,
+    holiday_country="US",
+    holiday_subdivision="NY",
     holidays=("Christmas Day",),
 )
 NORMAL_DAY = date(2025, 6, 11)
@@ -80,10 +88,9 @@ def test_leakage_demand_after_the_forecast_time_changes_nothing(day: date) -> No
     pd.testing.assert_frame_equal(actual, expected)
 
 
-def test_leakage_check_notices_a_24_hour_lag(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Break the 48-hour rule on purpose, to prove that the test above can fail.
-    monkeypatch.setattr("gridcast.core.features.SAFE_LAG_HOURS", 24)
-    leaking = SETTINGS.model_copy(update={"demand_lags": (24,)})
+def test_leakage_check_notices_a_24_hour_lag() -> None:
+    # model_copy skips the check of the settings. This proves that the test above can fail.
+    leaking = SETTINGS.model_copy(update={"safe_lag_hours": 24, "demand_lags": (24,)})
     demand, weather = make_tables(NORMAL_DAY)
 
     expected = build(NORMAL_DAY, demand, weather, leaking)
@@ -204,3 +211,52 @@ def test_every_point_gets_its_own_average_temperature() -> None:
     difference = features["temperature_c_buffalo"] - features["temperature_mean_24h_buffalo"]
     assert difference.eq(11.5).all()
     assert features["temperature_mean_24h"].eq(20).all()
+
+
+ZURICH = SETTINGS.model_copy(
+    update={
+        "safe_lag_hours": 192,
+        "demand_lags": (336,),
+        "demand_windows": (168,),
+        "holiday_country": "CH",
+        "holiday_subdivision": "ZH",
+        "special_days": {"holiday": ("01-02",), "festival": ("2025-04-28",)},
+    }
+)
+
+
+@DAYS
+def test_leakage_with_a_source_that_is_a_week_late(day: date) -> None:
+    demand, weather = make_tables(day)
+    earlier = pd.date_range(
+        demand["time"].min() - pd.Timedelta(days=14),
+        demand["time"].min(),
+        freq="h",
+        inclusive="left",
+        unit="us",
+    )
+    older = pd.DataFrame({"time": earlier, "demand_mwh": np.arange(len(earlier)) + 9_000.0})
+    demand = pd.concat([older, demand], ignore_index=True)
+    # An hour is only known 154 hours after it starts.
+    unknown = demand["time"] + pd.Timedelta(hours=154) > forecast_time(day, NEW_YORK)
+    changed = demand.assign(demand_mwh=demand["demand_mwh"].mask(unknown, -1e9))
+
+    pd.testing.assert_frame_equal(
+        build(day, changed, weather, ZURICH), build(day, demand, weather, ZURICH)
+    )
+
+
+def test_special_days_of_one_year_and_of_every_year() -> None:
+    def flags(day: date) -> tuple[int, int]:
+        hours = hours_in_days(day, day, NEW_YORK)
+        found = _special_day_features(hours.tz_convert(NEW_YORK), ZURICH)
+        return found["is_holiday"].min().item(), found["is_festival"].min().item()
+
+    assert flags(date(2025, 1, 2)) == flags(date(2031, 1, 2)) == (1, 0)
+    assert flags(date(2025, 4, 28)) == (0, 1)
+    assert flags(date(2026, 4, 28)) == (0, 0)
+
+
+def test_special_day_that_does_not_exist_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="festival: 2025-04-31 is not a day"):
+        FeatureSettings(**(ZURICH.model_dump() | {"special_days": {"festival": ("2025-04-31",)}}))

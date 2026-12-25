@@ -81,9 +81,12 @@ def run_training(config: Config) -> None:
     result.scores.to_csv(report, index=False)
     logger.info("test results\n%s", format_scores(result.scores))
 
-    operator = pd.read_parquet(config.interim / "operator_forecast.parquet")
-    comparison = compare_with_operator(result, operator, config.models.final)
-    logger.info("MAE next to the grid operator\n%s", comparison.round(0).to_string())
+    operator_file = config.interim / "operator_forecast.parquet"
+    if operator_file.exists():
+        comparison = compare_with_operator(
+            result, pd.read_parquet(operator_file), config.models.final
+        )
+        logger.info("MAE next to the grid operator\n%s", comparison.round(0).to_string())
 
     model, checks = train_for_use(config)
     passed = report_checks([*result.checks, *checks])
@@ -150,4 +153,4 @@ def run_rollback(config: Config) -> None:
 def format_scores(scores: pd.DataFrame) -> str:
     """Round the scores for reading."""
     table = scores.assign(mape=(scores["mape"] * 100).round(1))
-    return table.round({"mae": 0, "rmse": 0, "p90": 0}).to_string(index=False)
+    return table.round({"mae": 1, "rmse": 1, "p90": 1}).to_string(index=False)

@@ -1,13 +1,13 @@
 """Downloads and reads hourly demand from EIA-930."""
 
 import logging
-import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
 import pandas as pd
 
+from gridcast.adapters.download import fetch, newest_saved
 from gridcast.adapters.storage import save_version
 
 logger = logging.getLogger(__name__)
@@ -17,13 +17,6 @@ REGION = "Balancing Authority"
 HOUR_END = "UTC Time at End of Hour"
 DEMAND = "Demand (MW)"
 OPERATOR_FORECAST = "Demand Forecast (MW)"
-
-ATTEMPTS = 3
-WAIT_SECONDS = 10.0
-
-
-class IncompleteDownloadError(httpx.HTTPError):
-    """The source answered, but a part of the file is missing."""
 
 
 def half_years(first: date, last: date) -> list[str]:
@@ -54,35 +47,20 @@ def download_demand(
     paths = []
     for half in half_years(first, last):
         try:
-            content = _fetch(client, URL.format(half=half), region)
+            content = fetch(
+                client, URL.format(half=half), lambda content: _is_complete(content, region)
+            )
         except httpx.HTTPError:
-            saved = sorted((folder / half).glob("*.csv*"))
-            if not allow_saved or not saved:
+            saved = newest_saved(folder / half)
+            if not allow_saved or saved is None:
                 raise
-            logger.warning("EIA is not available, using the saved file %s", saved[-1].name)
-            paths.append(saved[-1])
+            logger.warning("EIA is not available, using the saved file %s", saved.name)
+            paths.append(saved)
             continue
         path = save_version(content, folder / half, ".csv.gz", datetime.now(UTC))
         logger.info("demand %s: %s", half, path.name)
         paths.append(path)
     return paths
-
-
-def _fetch(client: httpx.Client, url: str, region: str) -> bytes:
-    """Download one file. Try again when the source fails or sends only a part of the file."""
-    for attempt in range(1, ATTEMPTS + 1):
-        try:
-            response = client.get(url)
-            response.raise_for_status()
-            if not _is_complete(response.content, region):
-                raise IncompleteDownloadError(f"{url} was not sent completely")
-            return response.content
-        except httpx.HTTPError as error:
-            if attempt == ATTEMPTS:
-                raise
-            logger.warning("download %d of %d failed: %s", attempt, ATTEMPTS, error)
-            time.sleep(WAIT_SECONDS)
-    raise AssertionError("unreachable")
 
 
 def _is_complete(content: bytes, region: str) -> bool:

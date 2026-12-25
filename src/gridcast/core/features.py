@@ -3,19 +3,22 @@
 The forecast for a day is made at 10:00 the day before. Every feature must be known by then.
 """
 
+from calendar import isleap
+from collections.abc import Iterator
+from datetime import date
 from typing import Self
 from zoneinfo import ZoneInfo
 
 import holidays
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from gridcast.core.quality import select_hours
 
-# The last hour we forecast starts 38 hours after 10:00, and demand appears about an hour late.
-# 48 hours back is always known, also on days when the clocks change.
-SAFE_LAG_HOURS = 48
+# The last hour we forecast starts 38 hours after 10:00, and demand appears some time later. Even
+# with the fastest source, nothing newer than this is known, also when the clocks change.
+SHORTEST_SAFE_LAG_HOURS = 48
 
 TEMPERATURE_WINDOW_HOURS = 24
 
@@ -27,21 +30,46 @@ AVERAGE_TEMPERATURE = "temperature_mean_24h"
 class FeatureSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    demand_lags: tuple[int, ...]
+    # Demand from this many hours ago is always published when the forecast is made.
+    safe_lag_hours: int = Field(ge=SHORTEST_SAFE_LAG_HOURS)
+    demand_lags: tuple[int, ...] = Field(min_length=1)
     demand_windows: tuple[int, ...]
     heating_below_c: float
     cooling_above_c: float
+    holiday_country: str
+    holiday_subdivision: str
     holidays: tuple[str, ...]
+    # More days on which people use less, as "12-24" for every year or "2025-04-28" for one year.
+    # "holiday" adds to is_holiday. Any other name becomes its own feature, such as is_quiet.
+    special_days: dict[str, tuple[str, ...]] = {}
 
     @model_validator(mode="after")
     def _check_lags_are_known(self) -> Self:
         for lag in self.demand_lags:
-            if lag < SAFE_LAG_HOURS:
+            if lag < self.safe_lag_hours:
                 raise ValueError(
                     f"demand from {lag} hours ago is not known yet when the forecast is made, "
-                    f"use at least {SAFE_LAG_HOURS}"
+                    f"use at least {self.safe_lag_hours}"
                 )
         return self
+
+    @field_validator("special_days")
+    @classmethod
+    def _check_days(cls, groups: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        for name, days in groups.items():
+            for day in days:
+                # 2024 has a 29 February, so every day of the year is accepted.
+                try:
+                    date.fromisoformat(day if len(day) > 5 else f"2024-{day}")
+                except ValueError as error:
+                    raise ValueError(f"{name}: {day} is not a day") from error
+        return groups
+
+    @property
+    def longest_look_back_hours(self) -> int:
+        """How far back the oldest demand is that a feature needs."""
+        windows = (self.safe_lag_hours + window - 1 for window in self.demand_windows)
+        return max(*self.demand_lags, *windows, 0)
 
 
 def build_features(
@@ -73,20 +101,44 @@ def _calendar_features(
             "hour": local.hour,
             "day_of_week": local.day_of_week,
             "month": local.month,
-            "is_holiday": _is_holiday(local, settings.holidays),
+            **_special_day_features(local, settings),
         },
         index=hours,
     )
 
 
-def _is_holiday(local: pd.DatetimeIndex, names: tuple[str, ...]) -> np.ndarray:
+def _special_day_features(
+    local: pd.DatetimeIndex, settings: FeatureSettings
+) -> dict[str, np.ndarray]:
     years = sorted(set(local.year))
-    calendar = holidays.country_holidays("US", subdiv="NY", years=years, observed=False)
-    unknown = set(names) - set(calendar.values())
+    calendar = holidays.country_holidays(
+        settings.holiday_country,
+        subdiv=settings.holiday_subdivision,
+        years=years,
+        observed=False,
+        language="en_US",
+    )
+    unknown = set(settings.holidays) - set(calendar.values())
     if unknown:
         raise ValueError(f"unknown holidays: {sorted(unknown)}")
-    days = {day for day, name in calendar.items() if name in names}
-    return np.array([day in days for day in local.date], dtype=int)
+
+    groups = {"holiday": {day for day, name in calendar.items() if name in settings.holidays}}
+    for group, days in settings.special_days.items():
+        groups.setdefault(group, set()).update(
+            date.fromisoformat(day) for day in _with_years(days, years)
+        )
+    return {
+        f"is_{group}": np.array([day in days for day in local.date], dtype=int)
+        for group, days in groups.items()
+    }
+
+
+def _with_years(days: tuple[str, ...], years: list[int]) -> Iterator[str]:
+    for day in days:
+        if len(day) > 5:
+            yield day
+        else:
+            yield from (f"{year}-{day}" for year in years if day != "02-29" or isleap(year))
 
 
 def _weather_features(
@@ -130,12 +182,9 @@ def _add_degrees(features: pd.DataFrame, settings: FeatureSettings) -> pd.DataFr
 def _demand_features(
     demand: pd.DataFrame, hours: pd.DatetimeIndex, settings: FeatureSettings
 ) -> pd.DataFrame:
-    longest = max(
-        *settings.demand_lags, *(SAFE_LAG_HOURS + window - 1 for window in settings.demand_windows)
-    )
     history = pd.date_range(
-        hours.min() - pd.Timedelta(hours=longest),
-        hours.max() - pd.Timedelta(hours=SAFE_LAG_HOURS),
+        hours.min() - pd.Timedelta(hours=settings.longest_look_back_hours),
+        hours.max() - pd.Timedelta(hours=settings.safe_lag_hours),
         freq="h",
     )
     # Values after the last safe hour are never read, even if the table holds them.
@@ -144,7 +193,7 @@ def _demand_features(
 
     features = {f"demand_lag_{lag}h": past.shift(lag) for lag in settings.demand_lags}
     for window in settings.demand_windows:
-        # The window ends 48 hours before the target. Half of its hours must have a value.
+        # The window ends at the newest hour that is always known. Half of it must have values.
         average = past.rolling(window, min_periods=window // 2).mean()
-        features[f"demand_mean_{window}h"] = average.shift(SAFE_LAG_HOURS)
+        features[f"demand_mean_{window}h"] = average.shift(settings.safe_lag_hours)
     return pd.DataFrame(features).reindex(hours)

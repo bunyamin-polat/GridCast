@@ -66,7 +66,7 @@ def test_recent_hours_without_a_row_or_value_are_missing_not_an_error() -> None:
 
 
 def test_demand_is_known_one_hour_after_the_hour_ends() -> None:
-    demand = hide_unpublished(make_raw([1e4, 2e4, 3e4, 4e4]), HOURS[3])
+    demand = hide_unpublished(make_raw([1e4, 2e4, 3e4, 4e4]), HOURS[3], published_after_hours=2)
 
     # At 03:00, the hour from 01:00 to 02:00 is the last one published.
     assert demand["demand_mwh"].isna().tolist() == [False, False, True, True]
@@ -77,8 +77,8 @@ def test_missing_hours_take_the_value_of_the_day_before() -> None:
     values = pd.Series(range(72), dtype=float) + 10_000
     demand = pd.DataFrame({"time": hours, "demand_mwh": values.mask(values.index >= 48)})
 
-    filled = fill_missing_hours(demand, max_hours=24)
+    filled = fill_missing_hours(demand, max_hours=24, days_back=[1, 2])
 
     assert filled["demand_mwh"].tolist()[48:] == values.tolist()[24:48]
     with pytest.raises(DataQualityError, match="24 hours of demand are missing, the limit is 23"):
-        fill_missing_hours(demand, max_hours=23)
+        fill_missing_hours(demand, max_hours=23, days_back=[1, 2])
