@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -67,3 +67,6 @@ retrain:  ## Check the model in use on new data and train a new one when enough 
 
 schedule:  ## Run everything on time, until you stop it (needs `make up`)
 	PREFECT_API_URL=http://localhost:4200/api uv run --env-file .env python pipelines/flows.py
+
+api:  ## Start the API on http://localhost:8000 (try it on /docs, needs `make up`)
+	uv run --env-file .env uvicorn --factory gridcast.serving.main:build --port 8000

@@ -27,6 +27,7 @@ class DayForecast:
     model_version: str
     source: str
     problem: str | None = None  # why the fallback was used
+    features: pd.DataFrame | None = None  # what the model saw, one row per hour
 
 
 def forecast_day(
@@ -46,21 +47,18 @@ def forecast_day(
     known = hide_unpublished(demand, issue_time)
     try:
         version, model = load_model()
-        values = _model_forecast(model, known, load_weather(), hours, config)
+        features = _build_inputs(known, load_weather(), hours, config)
+        values = _model_forecast(model, features, hours, config)
     except Exception as error:  # whatever goes wrong, the planner still needs a forecast
         logger.exception("the model could not make a forecast for %s, using the fallback", day)
         problem = f"{type(error).__name__}: {error}"
         return DayForecast(issue_time, naive_forecast(known, hours), "naive", FALLBACK, problem)
-    return DayForecast(issue_time, values, version, MODEL)
+    return DayForecast(issue_time, values, version, MODEL, features=features)
 
 
-def _model_forecast(
-    model: Model,
-    demand: pd.DataFrame,
-    weather: pd.DataFrame,
-    hours: pd.DatetimeIndex,
-    config: Config,
-) -> pd.Series:
+def _build_inputs(
+    demand: pd.DataFrame, weather: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
+) -> pd.DataFrame:
     # The features stop 48 hours before the target. Later hours may be empty.
     needed = demand[demand["time"] <= hours[-1] - pd.Timedelta(hours=SAFE_LAG_HOURS)]
     missing = int(needed["demand_mwh"].isna().sum())
@@ -70,6 +68,12 @@ def _model_forecast(
     features = build_features(demand, weather, hours, config.timezone, config.features)
     if features["temperature_c"].isna().any():
         raise DataQualityError("the weather forecast is incomplete")
+    return features
+
+
+def _model_forecast(
+    model: Model, features: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
+) -> pd.Series:
     values = pd.Series(model.predict(features.drop(columns="time")), index=hours, dtype=float)
 
     limits = config.demand.plausible_mwh

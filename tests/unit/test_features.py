@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from gridcast.core.calendar import forecast_time, hours_in_days
-from gridcast.core.features import FeatureSettings, build_features
+from gridcast.core.features import FeatureSettings, build_features, change_temperature
 from gridcast.core.quality import DataQualityError
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -179,3 +179,13 @@ def test_missing_history_is_an_error() -> None:
 
     with pytest.raises(DataQualityError, match="hours have no row"):
         build(NORMAL_DAY, demand.iloc[24 * 10 :], weather)
+
+
+def test_changing_the_features_equals_changing_the_weather() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    warmer = weather.assign(temperature_c=weather["temperature_c"] + 5)
+
+    expected = build(NORMAL_DAY, demand, warmer)
+    actual = change_temperature(build(NORMAL_DAY, demand, weather), 5, SETTINGS)
+
+    pd.testing.assert_frame_equal(actual, expected)

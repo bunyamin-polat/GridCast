@@ -125,6 +125,14 @@ database:
   port: 5434
   name: gridcast
 
+serving:
+  min_connections: 2
+  max_connections: 10
+  # How long a request waits for a database connection before it gets an error.
+  wait_seconds: 3
+  # How often the API checks whether another model was promoted.
+  model_refresh_seconds: 60
+
 registry:
   tracking_uri: http://localhost:5001
   experiment: gridcast
