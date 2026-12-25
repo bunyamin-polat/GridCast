@@ -33,7 +33,53 @@ CREATE TABLE IF NOT EXISTS forecast_inputs (
     features      jsonb       NOT NULL,
     PRIMARY KEY (region, target_time, issue_time)
 );
+
+-- What the dashboard needs to know about each region.
+CREATE TABLE IF NOT EXISTS regions (
+    region            text PRIMARY KEY,
+    name              text NOT NULL,
+    timezone          text NOT NULL,
+    normal_delay_days int  NOT NULL  -- how old the newest full day of demand normally is
+);
+
+-- What really happened, next to the forecasts of others. Values can be corrected later.
+CREATE TABLE IF NOT EXISTS actuals (
+    region       text             NOT NULL,
+    target_time  timestamptz      NOT NULL,
+    demand_mwh   double precision,  -- empty until it is published
+    naive_mwh    double precision,
+    operator_mwh double precision,
+    PRIMARY KEY (region, target_time)
+);
 """
+
+CREATE_VIEWS = """
+-- One row per hour: a model forecast wins over the fallback, then the newest one.
+CREATE OR REPLACE VIEW best_forecasts AS
+SELECT DISTINCT ON (region, target_time)
+       region, target_time, forecast_mwh, source, model_version, issue_time, saved_at, problem
+FROM forecasts
+ORDER BY region, target_time, (source = 'model') DESC, saved_at DESC;
+
+-- One row per local day with known demand. All errors use the same hours.
+CREATE OR REPLACE VIEW daily_errors AS
+SELECT region,
+       (target_time AT TIME ZONE timezone)::date AS day,
+       count(*)                                  AS hours,
+       avg(demand_mwh)                           AS average_demand,
+       avg(abs(forecast_mwh - demand_mwh))       AS model_error,
+       avg(abs(naive_mwh - demand_mwh))          AS naive_error,
+       avg(abs(operator_mwh - demand_mwh))       AS operator_error,
+       bool_or(source = 'fallback')              AS used_fallback
+FROM actuals
+JOIN best_forecasts USING (region, target_time)
+JOIN regions USING (region)
+WHERE demand_mwh IS NOT NULL
+GROUP BY 1, 2;
+"""
+
+# Two jobs can start at the same moment. The lock makes one wait until the other is done.
+LOCK = "SELECT pg_advisory_xact_lock(hashtext('gridcast tables'))"
 
 # The first tables only had New York and no region column. This runs once and changes nothing
 # on a newer database.
@@ -79,13 +125,26 @@ VALUES (%s, %s, %s, %s)
 ON CONFLICT (region, target_time, issue_time) DO UPDATE SET features = EXCLUDED.features
 """
 
-# One row per hour: a model forecast wins over the fallback, then the newest one.
 READ = """
-SELECT DISTINCT ON (target_time)
-       target_time AS time, forecast_mwh, source, model_version, issue_time
-FROM forecasts
+SELECT target_time AS time, forecast_mwh, source, model_version, issue_time
+FROM best_forecasts
 WHERE region = %s AND target_time >= %s AND target_time < %s
-ORDER BY target_time, (source = 'model') DESC, saved_at DESC
+ORDER BY target_time
+"""
+
+SAVE_REGION = """
+INSERT INTO regions (region, name, timezone, normal_delay_days) VALUES (%s, %s, %s, %s)
+ON CONFLICT (region) DO UPDATE SET name = EXCLUDED.name,
+                                   timezone = EXCLUDED.timezone,
+                                   normal_delay_days = EXCLUDED.normal_delay_days
+"""
+
+SAVE_ACTUALS = """
+INSERT INTO actuals (region, target_time, demand_mwh, naive_mwh, operator_mwh)
+VALUES (%s, %s, %s, %s, %s)
+ON CONFLICT (region, target_time) DO UPDATE SET demand_mwh = EXCLUDED.demand_mwh,
+                                                naive_mwh = EXCLUDED.naive_mwh,
+                                                operator_mwh = EXCLUDED.operator_mwh
 """
 
 READ_INPUTS = """
@@ -116,8 +175,8 @@ class ForecastStore:
         self._region = region
 
     def create_tables(self) -> None:
-        self._connection.execute(ADD_REGION)
-        self._connection.execute(CREATE_TABLES)
+        for statement in (LOCK, ADD_REGION, CREATE_TABLES, CREATE_VIEWS):
+            self._connection.execute(statement)
 
     def save(
         self,
@@ -153,6 +212,21 @@ class ForecastStore:
         ]
         with self._connection.cursor() as cursor:
             cursor.executemany(SAVE_INPUTS, rows)
+
+    def save_region(self, name: str, timezone: str, normal_delay_days: int) -> None:
+        """Save what the dashboard shows about this region."""
+        values = (self._region, name, timezone, normal_delay_days)
+        self._connection.execute(SAVE_REGION, values)
+
+    def save_actuals(self, table: pd.DataFrame) -> None:
+        """Save demand and the forecasts of others. The index holds the start of each hour."""
+        columns = ["demand_mwh", "naive_mwh", "operator_mwh"]
+        rows = [
+            (self._region, time.to_pydatetime(), *(None if pd.isna(x) else float(x) for x in row))
+            for time, *row in table.reindex(columns=columns).itertuples()
+        ]
+        with self._connection.cursor() as cursor:
+            cursor.executemany(SAVE_ACTUALS, rows)
 
     def read_rows(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         """Return the best forecast for each hour from start up to, but not including, end."""

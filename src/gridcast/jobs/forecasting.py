@@ -86,16 +86,20 @@ def run_comparison(config: Config) -> None:
     hours = hours_in_days(first, last, config.timezone)
     with open_client() as client:
         demand, operator = load_recent_demand(client, config, history_start(config, first), last)
+    actual = demand.set_index("time")["demand_mwh"].reindex(hours)
+    others = {"naive": naive_forecast(demand, hours, config.features.safe_lag_hours)}
+    if operator is not None:
+        others["operator"] = operator.set_index("time")["operator_mwh"].reindex(hours)
+
     with open_store(config.region.key, **config.database.model_dump()) as store:
+        # The dashboard reads these tables.
+        normal_delay = config.features.safe_lag_hours // 24 - 1
+        store.save_region(config.region.name, config.timezone.key, normal_delay)
+        table = pd.DataFrame(others).add_suffix("_mwh").assign(demand_mwh=actual)
+        store.save_actuals(table)
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
-    actual = demand.set_index("time")["demand_mwh"].reindex(hours)
-    forecasts = {
-        "stored": stored.set_index("time")["forecast_mwh"],
-        "naive": naive_forecast(demand, hours, config.features.safe_lag_hours),
-    }
-    if operator is not None:
-        forecasts["operator"] = operator.set_index("time")["operator_mwh"]
+    forecasts = {"stored": stored.set_index("time")["forecast_mwh"], **others}
     result = compare_forecasts(actual, forecasts, config.timezone)
     config.reports.mkdir(parents=True, exist_ok=True)
     result.to_csv(config.reports / "comparison.csv", index=False)

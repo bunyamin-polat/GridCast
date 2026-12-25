@@ -234,3 +234,21 @@ def test_regions_do_not_mix() -> None:
     unknown = client.get("/forecast", params=day | {"region": "atlantis"})
     assert unknown.json()["detail"] == "unknown region atlantis, choose from new_york, elsewhere"
     assert [region["key"] for region in client.get("/regions").json()] == ["new_york", "elsewhere"]
+
+
+def test_metrics_count_answers_by_path_and_status() -> None:
+    client = make_client(FakeStore())
+    client.get("/forecast", params={"date": "2025-11-02"})
+    client.get("/forecast", params={"date": "2030-01-01"})
+    client.get("/health")
+    client.get("/secret-1")
+    client.get("/secret-2")
+
+    text = client.get("/metrics").text
+
+    count = "gridcast_request_duration_seconds_count"
+    assert f'{count}{{path="/forecast",status="200"}} 1.0' in text
+    assert f'{count}{{path="/forecast",status="404"}} 1.0' in text
+    assert f'{count}{{path="unknown",status="404"}} 2.0' in text
+    assert "secret" not in text
+    assert "/health" not in text

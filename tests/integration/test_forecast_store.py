@@ -138,3 +138,22 @@ def test_the_reason_for_a_fallback_is_kept() -> None:
         rows = store._connection.execute("SELECT DISTINCT problem FROM forecasts").fetchall()
 
     assert rows == [("ConnectionError: no weather",)]
+
+
+@pytest.mark.usefixtures("_schema")
+def test_daily_errors_compare_the_same_known_hours() -> None:
+    actuals = pd.DataFrame(
+        {"demand_mwh": [100.0, 100.0, None], "naive_mwh": [120.0, 120.0, 0.0]}, index=HOURS
+    )
+    with open_store() as store:
+        store.save_region("New York State", "America/New_York", 1)
+        store.save(values(110.0), ISSUE, "1", "model")
+        store.save_actuals(actuals)
+        store.save_actuals(actuals)  # running it again changes nothing
+        rows = store._connection.execute(
+            "SELECT day::text, hours, model_error, naive_error, operator_error, used_fallback"
+            " FROM daily_errors"
+        ).fetchall()
+
+    # The forecasts were 110 and 111. The third hour has no demand yet.
+    assert rows == [("2026-01-01", 2, 10.5, 20.0, None, False)]

@@ -147,6 +147,17 @@ There is always a forecast for tomorrow:
 
 `make retrain` checks the model in use on the newest days. Once there are 28 of them, a new model competes with it week by week. Neither model has seen the week it forecasts. If the new model passes the quality gate and is at least as good, a person decides whether to use it.
 
+## Dashboard
+
+Open http://localhost:3000/d/gridcast to see both regions at a glance:
+
+- Is tomorrow's forecast ready, and does it come from the model?
+- How large was the error on the last days, next to the simple forecast?
+- Is the demand data late?
+- How fast is the API, and does it have errors?
+
+The numbers about forecasts are updated by the daily `compare` job.
+
 ## Logs
 
 All services write to one place. Open http://localhost:3000/d/gridcast-logs to see what is running and what went wrong. The "Problems" box shows each error with its reason, for example that the weather service could not be reached. Logs are kept for 30 days.
