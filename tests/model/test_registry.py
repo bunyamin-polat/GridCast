@@ -70,14 +70,14 @@ def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
 
     record(registry, tmp_path, "xgboost")
     registry.promote()
-    version, model = registry.load_champion(folder)
+    champion = registry.load_champion(folder)
 
     # A real address where nothing answers. Replacing single functions hid a bug here before.
     monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
     offline = Registry(
         RegistrySettings(tracking_uri="http://localhost:1", experiment="test", model_name="test")
     )
-    saved_version, saved_model = offline.load_champion(folder)
+    saved = offline.load_champion(folder)
 
-    assert saved_version == version
-    np.testing.assert_array_equal(saved_model.predict(FEATURES), model.predict(FEATURES))
+    assert (saved.version, saved.tags) == (champion.version, champion.tags)
+    np.testing.assert_array_equal(saved.model.predict(FEATURES), champion.model.predict(FEATURES))

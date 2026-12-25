@@ -1,5 +1,6 @@
 """Records training runs and stores models in MLflow."""
 
+import json
 import logging
 import os
 import shutil
@@ -107,12 +108,13 @@ class Registry:
         model = _load_files(f"models:/{self._name}/{found.version}")
         return RegisteredModel(str(found.version), dict(found.tags), model)
 
-    def load_champion(self, folder: Path) -> tuple[str, Any]:
+    def load_champion(self, folder: Path) -> RegisteredModel:
         """Load the model in use. When MLflow is down, use the copy from the last time."""
-        note = folder / "champion.txt"
+        note = folder / "champion.json"
         try:
-            version = self._client.get_model_version_by_alias(self._name, CHAMPION).version
-            copy = folder / str(version)
+            found = self._client.get_model_version_by_alias(self._name, CHAMPION)
+            version, tags = str(found.version), dict(found.tags)
+            copy = folder / version
             if not copy.exists():
                 partial = folder / f"{version}.partial"
                 shutil.rmtree(partial, ignore_errors=True)
@@ -120,13 +122,14 @@ class Registry:
                     f"models:/{self._name}/{version}", dst_path=str(partial)
                 )
                 partial.rename(copy)
-            note.write_text(str(version))
+            note.write_text(json.dumps({"version": version, "tags": tags}))
         except MlflowException:
             if not note.exists():
                 raise
-            version = note.read_text()
+            saved = json.loads(note.read_text())
+            version, tags = saved["version"], saved["tags"]
             logger.warning("MLflow is not available, using the saved copy of version %s", version)
-        return str(version), _load_files(str(folder / str(version)))
+        return RegisteredModel(version, tags, _load_files(str(folder / version)))
 
     def promote(self) -> tuple[str, str | None]:
         """Make the challenger the champion. Returns the new and the previous version."""

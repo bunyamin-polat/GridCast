@@ -13,6 +13,8 @@ COMMANDS = {
     "tune": training.run_tuning,
     "train": training.run_training,
     "forecast": forecasting.run_forecast,
+    "backfill": forecasting.run_backfill,
+    "compare": forecasting.run_comparison,
     "promote": training.run_promotion,
     "rollback": training.run_rollback,
 }

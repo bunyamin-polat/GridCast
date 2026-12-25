@@ -9,7 +9,7 @@ from gridcast.adapters.eia import download_demand, read_demand, read_operator_fo
 from gridcast.adapters.weather import download_weather, read_weather
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
-from gridcast.core.demand import clean_demand
+from gridcast.core.demand import clean_demand, clean_recent_demand
 from gridcast.core.weather import clean_weather
 
 
@@ -59,9 +59,25 @@ def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
     return clean_weather(read_weather(path), hours, complete_from, settings.max_missing_share)
 
 
-def load_recent_weather(client: httpx.Client, config: Config, day: date) -> pd.DataFrame:
-    """Download the weather forecast for one day and the day before it."""
-    hours = hours_in_days(day - timedelta(days=1), day, config.timezone)
+def load_recent_demand(
+    client: httpx.Client, config: Config, first: date, last: date
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Download the newest demand and the operator's forecast. Late hours are missing values."""
+    settings = config.demand
+    limits = settings.plausible_mwh
+    hours = hours_in_days(first, last, config.timezone)
+    paths = download_demand(client, config.paths.raw / "eia", first, last)
+    demand = clean_recent_demand(read_demand(paths, settings.region), hours, limits.min, limits.max)
+    operator = read_operator_forecast(paths, settings.region)
+    known = operator["operator_mwh"].between(limits.min, limits.max)
+    return demand, operator[known & operator["time"].isin(hours)]
+
+
+def load_recent_weather(
+    client: httpx.Client, config: Config, first: date, last: date
+) -> pd.DataFrame:
+    """Download the weather forecasts for the given days and the day before them."""
+    hours = hours_in_days(first - timedelta(days=1), last, config.timezone)
     settings = config.weather
     path = download_weather(
         client,

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -55,3 +55,9 @@ rollback:  ## Go back to the model that was in use before
 
 forecast:  ## Forecast tomorrow and store it in Postgres (needs `make up`)
 	uv run --env-file .env python -m gridcast.cli forecast
+
+backfill:  ## Forecast past days the model has not seen, as if it were that morning
+	uv run --env-file .env python -m gridcast.cli backfill
+
+compare:  ## Compare the stored forecasts with actual demand
+	uv run --env-file .env python -m gridcast.cli compare

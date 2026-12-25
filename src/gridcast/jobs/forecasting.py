@@ -1,50 +1,37 @@
-"""Makes and stores forecasts."""
+"""Makes and stores forecasts, and compares them with what really happened."""
 
 import logging
-from datetime import datetime, timedelta
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
 
-from gridcast.adapters.eia import download_demand, read_demand
+import pandas as pd
+
 from gridcast.adapters.forecast_store import ForecastStore
-from gridcast.adapters.registry import Registry
+from gridcast.adapters.registry import RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
-from gridcast.core.demand import clean_recent_demand
-from gridcast.inference.batch import forecast_day
-from gridcast.jobs.sources import load_recent_weather, open_client
+from gridcast.inference.batch import DayForecast, forecast_day
+from gridcast.inference.fallback import naive_forecast
+from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
+from gridcast.monitoring.performance import compare_forecasts
 
 logger = logging.getLogger(__name__)
 
 
 def run_forecast(config: Config) -> None:
     """Forecast tomorrow and store the result."""
-    day = datetime.now(config.timezone).date() + timedelta(days=1)
-    first = day - timedelta(days=config.forecast.history_days)
-    registry = Registry(config.registry)
-
+    day = today(config) + timedelta(days=1)
     with open_client() as client:
-        paths = download_demand(client, config.paths.raw / "eia", first, day)
-        demand = clean_recent_demand(
-            read_demand(paths, config.demand.region),
-            hours_in_days(first, day, config.timezone),
-            config.demand.plausible_mwh.min,
-            config.demand.plausible_mwh.max,
-        )
+        demand, _ = load_recent_demand(client, config, history_start(config, day), day)
         forecast = forecast_day(
             day,
             demand,
-            load_weather=lambda: load_recent_weather(client, config, day),
-            load_model=lambda: registry.load_champion(config.paths.models),
+            load_weather=lambda: load_recent_weather(client, config, day, day),
+            load_model=lambda: _version_and_model(load_champion(config)),
             config=config,
         )
+    store_forecasts(config, [forecast])
 
-    database = config.database
-    with ForecastStore(database.host, database.port, database.name) as store:
-        store.save(
-            forecast.values,
-            forecast.issue_time.to_pydatetime(),
-            forecast.model_version,
-            forecast.source,
-        )
     local = forecast.values.tz_convert(config.timezone)
     logger.info(
         "forecast for %s from %s %s: %.0f to %.0f MWh, highest at %s",
@@ -55,3 +42,106 @@ def run_forecast(config: Config) -> None:
         local.max(),
         f"{local.idxmax():%H:%M}",
     )
+
+
+def run_backfill(config: Config) -> None:
+    """Forecast every past day as if it were that morning, and store the results.
+
+    It starts with the first day the model in use has not seen, and ends today.
+    """
+    champion = load_champion(config)
+    first, last = first_fair_day(champion), today(config)
+    if first > last:
+        logger.info("model version %s has no past days to forecast yet", champion.version)
+        return
+    with open_client() as client:
+        demand, _ = load_recent_demand(client, config, history_start(config, first), last)
+        weather = load_recent_weather(client, config, first, last)
+
+    days = [day.date() for day in pd.date_range(first, last)]
+    forecasts = [
+        forecast_day(
+            day,
+            _recent(demand, day, config),
+            load_weather=lambda: weather,
+            load_model=lambda: _version_and_model(champion),
+            config=config,
+        )
+        for day in days
+    ]
+    store_forecasts(config, forecasts)
+    fallbacks = sum(forecast.source == "fallback" for forecast in forecasts)
+    logger.info("stored %d days from %s to %s, %d fallbacks", len(days), first, last, fallbacks)
+
+
+def run_comparison(config: Config) -> None:
+    """Compare the stored forecasts of the model in use with actual demand."""
+    first, last = first_fair_day(load_champion(config)), today(config)
+    if first > last:
+        logger.info("there is nothing to compare yet")
+        return
+    hours = hours_in_days(first, last, config.timezone)
+    with open_client() as client:
+        demand, operator = load_recent_demand(client, config, history_start(config, first), last)
+    with open_store(config) as store:
+        stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
+
+    actual = demand.set_index("time")["demand_mwh"].reindex(hours)
+    result = compare_forecasts(
+        actual,
+        {
+            "stored": stored.set_index("time")["forecast_mwh"],
+            "naive": naive_forecast(demand, hours),
+            "operator": operator.set_index("time")["operator_mwh"],
+        },
+        config.timezone,
+    )
+    config.paths.reports.mkdir(parents=True, exist_ok=True)
+    result.to_csv(config.paths.reports / "comparison.csv", index=False)
+    logger.info("average error (MWh)\n%s", result.round(0).to_string(index=False))
+
+
+def today(config: Config) -> date:
+    return datetime.now(config.timezone).date()
+
+
+def history_start(config: Config, day: date) -> date:
+    return day - timedelta(days=config.forecast.history_days)
+
+
+def first_fair_day(champion: RegisteredModel) -> date:
+    """Return the first day whose forecast is made after the model's training data ends.
+
+    The forecast for a day is made at 10:00 the day before, so that day must be unseen too.
+    """
+    return date.fromisoformat(champion.tags["trained_until"]) + timedelta(days=2)
+
+
+def load_champion(config: Config) -> RegisteredModel:
+    return Registry(config.registry).load_champion(config.paths.models)
+
+
+def open_store(config: Config) -> ForecastStore:
+    database = config.database
+    return ForecastStore(database.host, database.port, database.name)
+
+
+def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
+    with open_store(config) as store:
+        for forecast in forecasts:
+            store.save(
+                forecast.values,
+                forecast.issue_time.to_pydatetime(),
+                forecast.model_version,
+                forecast.source,
+            )
+
+
+def _version_and_model(registered: RegisteredModel) -> tuple[str, object]:
+    return registered.version, registered.model
+
+
+def _recent(demand: pd.DataFrame, day: date, config: Config) -> pd.DataFrame:
+    """Keep the same number of days the daily run would load."""
+    hours = hours_in_days(history_start(config, day), day, config.timezone)
+    return demand[demand["time"].isin(hours)]
