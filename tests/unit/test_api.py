@@ -163,6 +163,14 @@ def test_database_problem_is_a_clear_error() -> None:
     assert client.get("/health").status_code == 503
 
 
+def test_empty_database_is_not_an_error() -> None:
+    client = make_client(psycopg.errors.UndefinedTable("forecasts"), CoolingModel())
+
+    answer = client.get("/forecast")
+
+    assert (answer.status_code, answer.json()["detail"]) == (404, "no forecast has been stored yet")
+
+
 def test_new_model_is_used_after_the_refresh_time() -> None:
     now = [0.0]
     versions = iter(["1", "2"])

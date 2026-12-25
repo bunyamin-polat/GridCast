@@ -6,7 +6,6 @@ themselves do not know about Prefect, so they also run from the command line.
 
 import logging
 import os
-from pathlib import Path
 
 # Show the log messages of our own code in Prefect. Must be set before Prefect is imported.
 os.environ.setdefault("PREFECT_LOGGING_EXTRA_LOGGERS", "gridcast")
@@ -14,13 +13,13 @@ os.environ.setdefault("PREFECT_LOGGING_EXTRA_LOGGERS", "gridcast")
 from prefect import flow, serve
 from prefect.schedules import Cron
 
-from gridcast.config import load_config
+from gridcast.config import config_path, load_config
 from gridcast.jobs.forecasting import run_comparison, run_forecast
 from gridcast.jobs.retraining import run_retraining
 
 logging.getLogger("gridcast").setLevel(logging.INFO)
 
-CONFIG = load_config(Path("configs/base.yaml"))
+CONFIG = load_config(config_path())
 
 
 @flow(name="forecast", retries=2, retry_delay_seconds=60, timeout_seconds=600)

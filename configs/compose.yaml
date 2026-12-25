@@ -1,0 +1,9 @@
+# Used inside Docker, where services find each other by name. Everything else comes from base.yaml.
+extends: base.yaml
+
+database:
+  host: postgres
+  port: 5432
+
+registry:
+  tracking_uri: http://mlflow:5000

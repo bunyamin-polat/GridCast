@@ -99,7 +99,7 @@ def run_training(config: Config) -> None:
             "trained_until": config.split.test.end.isoformat(),
             "gate": "passed" if passed else "failed",
         },
-        files=[report, config.source],
+        files=[report, *config.sources],
         model=model if passed else None,
         example=result.test[feature_columns(result.test)].dropna().head(5),
     )

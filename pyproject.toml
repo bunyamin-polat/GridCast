@@ -28,6 +28,8 @@ build-backend = "uv_build"
 [tool.uv]
 # Use uv's own Python everywhere. A Conda Python can bring in old packages from outside the project.
 python-preference = "only-managed"
+# XGBoost asks for this 200 MB GPU package on Linux. We only use the processor.
+override-dependencies = ["nvidia-nccl-cu13; sys_platform == 'never'"]
 
 [tool.ruff]
 line-length = 100

@@ -59,3 +59,13 @@ def test_backtest_must_start_with_the_validation_period(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError, match="must cover exactly the validation period"):
         load_config(path)
+
+
+def test_extending_file_changes_only_what_it_lists() -> None:
+    base = load_config(BASE_CONFIG)
+
+    docker = load_config(BASE_CONFIG.with_name("compose.yaml"))
+
+    assert (docker.database.host, docker.database.name) == ("postgres", base.database.name)
+    assert docker.split == base.split
+    assert [path.name for path in docker.sources] == ["base.yaml", "compose.yaml"]

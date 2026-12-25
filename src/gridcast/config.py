@@ -1,8 +1,9 @@
 """Loads and checks the settings in configs/."""
 
+import os
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -141,7 +142,7 @@ class Paths(_Settings):
 
 
 class Config(_Settings):
-    source: Path  # the file these settings came from
+    sources: tuple[Path, ...]  # the files these settings came from
     timezone: ZoneInfo
     split: Split
     demand: Demand
@@ -170,7 +171,35 @@ class Config(_Settings):
         return self
 
 
+DEFAULT_CONFIG = Path("configs/base.yaml")
+
+
+def config_path() -> Path:
+    """Return the file named in GRIDCAST_CONFIG, or the default."""
+    return Path(os.environ.get("GRIDCAST_CONFIG", DEFAULT_CONFIG))
+
+
 def load_config(path: Path) -> Config:
-    """Read a YAML file and return checked settings."""
+    """Read a YAML file and return checked settings.
+
+    A file with `extends: other.yaml` only lists what is different from the other file.
+    """
+    settings, sources = _read(path)
+    return Config.model_validate({**settings, "sources": sources})
+
+
+def _read(path: Path) -> tuple[dict[str, Any], tuple[Path, ...]]:
     settings = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return Config.model_validate({**settings, "source": path})
+    parent = settings.pop("extends", None)
+    if parent is None:
+        return settings, (path,)
+    base, sources = _read(path.parent / parent)
+    return _merge(base, settings), (*sources, path)
+
+
+def _merge(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in changes.items():
+        both_are_groups = isinstance(value, dict) and isinstance(merged.get(key), dict)
+        merged[key] = _merge(merged[key], value) if both_are_groups else value
+    return merged

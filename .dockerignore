@@ -1,0 +1,9 @@
+# Only these files go into the image. Everything else, such as data and secrets, stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!configs
+!pipelines
+**/__pycache__
