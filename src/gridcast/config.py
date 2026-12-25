@@ -1,0 +1,56 @@
+"""Loads and checks the settings in configs/."""
+
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Self
+from zoneinfo import ZoneInfo
+
+import yaml
+from pydantic import BaseModel, ConfigDict, model_validator
+
+
+class _Settings(BaseModel):
+    # A typo in the YAML file is an error, and settings cannot change after loading.
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Period(_Settings):
+    """A range of local days. Both ends are included."""
+
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def _check_order(self) -> Self:
+        if self.start > self.end:
+            raise ValueError(f"period starts ({self.start}) after it ends ({self.end})")
+        return self
+
+
+class Split(_Settings):
+    """The train, validation and test periods, in time order and without gaps."""
+
+    train: Period
+    validation: Period
+    test: Period
+
+    @model_validator(mode="after")
+    def _check_periods_follow_each_other(self) -> Self:
+        for name, earlier, later in (
+            ("validation", self.train, self.validation),
+            ("test", self.validation, self.test),
+        ):
+            expected = earlier.end + timedelta(days=1)
+            if later.start != expected:
+                raise ValueError(f"{name} must start on {expected}, not {later.start}")
+        return self
+
+
+class Config(_Settings):
+    timezone: ZoneInfo
+    split: Split
+
+
+def load_config(path: Path) -> Config:
+    """Read a YAML file and return checked settings."""
+    return Config.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
