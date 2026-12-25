@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. All of this can run on a schedule. Next: an API.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. All of this can run on a schedule, and an API serves the forecast. Next: a Docker image.
 
 ## Data
 
@@ -30,6 +30,7 @@ make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
 make schedule # run the jobs below on time, until you stop it
+make api      # start the API on http://localhost:8000
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
@@ -62,6 +63,24 @@ See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by
 ## No peeking at the future
 
 The forecast for tomorrow is made at 10:00 today. Every model input must be known by then, so demand has to be at least 48 hours old and weather comes from forecasts, not from measurements. A test changes all demand after 10:00 and checks that the inputs stay the same.
+
+## API
+
+Start it with `make api` and try it on http://localhost:8000/docs.
+
+```bash
+# Tomorrow's forecast, or any stored day with ?date=2026-12-26
+curl localhost:8000/forecast
+
+# What if the whole day were 10 °C colder?
+curl -X POST localhost:8000/scenario -H 'content-type: application/json' \
+  -d '{"date": "2026-12-26", "temperature_change_c": -10}'
+
+# Can the API answer right now?
+curl localhost:8000/health
+```
+
+The API reads stored forecasts, so `/forecast` works even when no model can be loaded. It notices a promoted model within about a minute, without a restart.
 
 ## Daily schedule
 
