@@ -131,6 +131,11 @@ class Registry:
             logger.warning("MLflow is not available, using the saved copy of version %s", version)
         return RegisteredModel(version, tags, _load_files(str(folder / version)))
 
+    def metrics(self, version: str) -> dict[str, float]:
+        """Return the results that were recorded when this version was trained."""
+        run_id = self._client.get_model_version(self._name, version).run_id
+        return dict(self._client.get_run(run_id).data.metrics)
+
     def promote(self) -> tuple[str, str | None]:
         """Make the challenger the champion. Returns the new and the previous version."""
         new, old = self.find(CHALLENGER), self.find(CHAMPION)

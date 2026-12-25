@@ -104,6 +104,11 @@ class Gate(_Settings):
     temperature_change_c: float = Field(gt=0)
 
 
+class Retraining(_Settings):
+    window_days: int = Field(ge=14, multiple_of=7)
+    alert_ratio: float = Field(gt=1)
+
+
 class Forecast(_Settings):
     history_days: int = Field(ge=22)
     max_missing_hours: int = Field(ge=0)
@@ -134,6 +139,7 @@ class Config(_Settings):
     tuning: Tuning
     evaluation: Evaluation
     gate: Gate
+    retraining: Retraining
     forecast: Forecast
     database: Database
     registry: RegistrySettings

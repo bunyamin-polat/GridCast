@@ -11,10 +11,15 @@ from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.gate import Check
 from gridcast.core.quality import fingerprint
-from gridcast.training.backtest import Block, feature_columns, make_blocks, run_backtest
-from gridcast.training.dataset import load_dataset
+from gridcast.training.backtest import TARGET, Block, feature_columns, make_blocks, run_backtest
+from gridcast.training.dataset import load_dataset, load_tables
 from gridcast.training.evaluate import score_forecasts
-from gridcast.training.final import compare_with_operator, train_and_test, train_for_use
+from gridcast.training.final import (
+    FinalResult,
+    compare_with_operator,
+    train_and_test,
+    train_for_use,
+)
 from gridcast.training.models import make_model
 from gridcast.training.tune import tune
 
@@ -84,13 +89,13 @@ def run_training(config: Config) -> None:
     passed = report_checks([*result.checks, *checks])
     version = registry.record(
         parameters={"model": config.models.final, **config.models.parameters[config.models.final]},
-        metrics=name_metrics(result.scores, config.models.final),
+        metrics={
+            **name_metrics(result.scores, config.models.final, "test"),
+            **monthly_errors(result, config),
+        },
         tags={
             "code": code_version(),
-            "data": fingerprint(
-                pd.read_parquet(config.paths.interim / "demand.parquet"),
-                pd.read_parquet(config.paths.interim / "weather.parquet"),
-            ),
+            "data": fingerprint(*load_tables(config)),
             "trained_until": config.split.test.end.isoformat(),
             "gate": "passed" if passed else "failed",
         },
@@ -111,14 +116,22 @@ def report_checks(checks: list[Check]) -> bool:
     return all(check.passed for check in checks)
 
 
-def name_metrics(scores: pd.DataFrame, model: str) -> dict[str, float]:
+def name_metrics(scores: pd.DataFrame, model: str, period: str) -> dict[str, float]:
     """Turn the score table into names MLflow accepts, such as test_mae_peak_hours."""
     rows = scores[scores["model"] == model].set_index("slice")
     return {
-        f"test_{metric}_{name.replace(' ', '_')}": float(rows.loc[name, metric])
+        f"{period}_{metric}_{name.replace(' ', '_')}": float(rows.loc[name, metric])
         for metric in ("mae", "rmse", "mape", "p90")
         for name in rows.index
     }
+
+
+def monthly_errors(result: FinalResult, config: Config) -> dict[str, float]:
+    """Return the MAE of each month in the test, because errors differ between seasons."""
+    month = result.test["time"].dt.tz_convert(config.timezone).dt.month
+    error = (result.forecasts[config.models.final] - result.test[TARGET]).abs()
+    monthly = error.groupby(month).mean()
+    return {f"test_mae_month_{key:02d}": float(mae) for key, mae in monthly.items()}
 
 
 def run_promotion(config: Config) -> None:

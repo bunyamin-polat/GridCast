@@ -16,9 +16,21 @@ def load_dataset(
 
     `temperature_change` makes the whole weather forecast warmer or colder, to ask "what if".
     """
-    demand = pd.read_parquet(config.paths.interim / "demand.parquet")
-    weather = pd.read_parquet(config.paths.interim / "weather.parquet")
+    demand, weather = load_tables(config)
     weather["temperature_c"] += temperature_change
+    return make_dataset(config, demand, weather, first, last)
+
+
+def load_tables(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Read demand and weather as `make data` saved them."""
+    folder = config.paths.interim
+    return pd.read_parquet(folder / "demand.parquet"), pd.read_parquet(folder / "weather.parquet")
+
+
+def make_dataset(
+    config: Config, demand: pd.DataFrame, weather: pd.DataFrame, first: date, last: date
+) -> pd.DataFrame:
+    """Build features and add actual demand for the given local days."""
     hours = hours_in_days(first, last, config.timezone)
     features = build_features(demand, weather, hours, config.timezone, config.features)
     return features.merge(demand, on="time", how="left", validate="one_to_one")
