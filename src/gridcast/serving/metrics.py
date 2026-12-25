@@ -35,7 +35,7 @@ def add_metrics(app: FastAPI) -> None:
         finally:
             # Unknown addresses share one name. Otherwise anyone could create endless series.
             route = request.scope.get("route")
-            path = getattr(route, "path", "unknown")
+            path = getattr(route, "path", None) or "unknown"
             if path not in NOT_COUNTED:
                 duration.labels(path, str(status)).observe(time.perf_counter() - started)
 

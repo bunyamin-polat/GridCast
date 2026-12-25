@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for two very different g
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. All of this can run on a schedule, and an API serves the forecast. Everything runs in Docker.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. All of this can run on a schedule, and an API serves the forecast. A web page shows it to everyone. Everything runs in Docker.
 
 ## Data
 
@@ -27,7 +27,7 @@ Commands use New York unless you say otherwise, for example `make forecast REGIO
 
 ## Get started
 
-You need [uv](https://docs.astral.sh/uv/), `make` and Docker.
+You need [uv](https://docs.astral.sh/uv/), `make` and Docker. Node 22 is only needed to work on the web page.
 
 ```bash
 make setup   # install Python packages and git hooks
@@ -46,7 +46,8 @@ make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000
 make start    # run everything in Docker: services, API and scheduled jobs
 make stop     # stop the API and the scheduled jobs
-make check   # run lint and tests, the same as CI
+make check   # run lint and tests of the Python code
+make check-web # run lint, tests and build of the web page
 make help    # list all commands
 ```
 
@@ -98,6 +99,17 @@ The city publishes its electricity data about a week late, so the model works wi
 
 The forecast for tomorrow is made at 10:00 today. Every model input must be known by then, so demand has to be at least 48 hours old and weather comes from forecasts, not from measurements. A test changes all demand after 10:00 and checks that the inputs stay the same.
 
+## Web page
+
+Run `make start` and open http://localhost:8000. The page is made for people who know nothing about the project:
+
+- When will the region use the most electricity tomorrow, and how much?
+- What would change if it were colder or warmer?
+- How good were the last forecasts, next to a simple rule?
+- How is a forecast made? With links to the code and the test results.
+
+The page is written in React and TypeScript, in [`web/`](web/). The API serves it, so there is no extra service. All region texts are in `web/src/text.ts`. To work on it with live updates, run `make web-dev` next to the API.
+
 ## API
 
 Start it with `make start` or `make api` and try it on http://localhost:8000/docs.
@@ -113,13 +125,16 @@ curl -X POST localhost:8000/scenario -H 'content-type: application/json' \
 # Can the API answer right now?
 curl localhost:8000/health
 
+# How good were the last forecasts? (at most 14 days)
+curl 'localhost:8000/performance?region=zurich'
+
 # Which regions are there?
 curl localhost:8000/regions
 ```
 
 The API reads stored forecasts, so `/forecast` works even when no model can be loaded. It notices a promoted model within about a minute, without a restart.
 
-`make load-test` sends 100 requests per second for one minute. On a laptop, 99% of the `/forecast` answers took less than 67 ms, and no request failed.
+`make load-test` sends 100 requests per second for one minute. On a laptop, 99% of the `/forecast` answers took less than 67 to 110 ms, depending on what else was running, and no request failed.
 
 ## Daily schedule
 
@@ -170,7 +185,7 @@ Only services in Docker are included. Commands that you run yourself, such as `m
 
 ## From code to a running image
 
-- **Every pull request:** lint, tests, database tests, and a check of the running Docker image.
+- **Every pull request:** lint, tests, database tests, web page tests, and a check of the running Docker image.
 - **When the model can change:** a comment shows its error before and after, on the 2025 validation period.
 - **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
 

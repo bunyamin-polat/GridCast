@@ -15,6 +15,7 @@ class RegionResponse(BaseModel):
 class HourForecast(BaseModel):
     time: dt.datetime = Field(description="Start of the hour, in local time")
     forecast_mwh: float
+    temperature_c: float | None = Field(description="Weather forecast. Empty for a fallback")
 
 
 class DayForecastResponse(BaseModel):
@@ -26,6 +27,26 @@ class DayForecastResponse(BaseModel):
     model_version: str
     issued_at: dt.datetime = Field(description="Only data known at this moment was used")
     hours: list[HourForecast] = Field(description="23, 24 or 25 hours, as clocks can change")
+
+
+class KnownHour(BaseModel):
+    time: dt.datetime
+    forecast_mwh: float
+    demand_mwh: float | None = Field(description="Empty when the source has no value")
+
+
+class PerformanceResponse(BaseModel):
+    region: str
+    recent_average_mwh: float = Field(description="Average hour of the last three weeks")
+    first_day: dt.date
+    last_day: dt.date
+    error_mwh: float = Field(description="Average error per hour between these days")
+    error_share: float = Field(description="The same error as a share of demand")
+    simple_error_share: float = Field(
+        description="Error of the simple forecast: the same hour in the newest known week"
+    )
+    simple_weeks_back: int
+    last_week: list[KnownHour] = Field(description="The last seven days with known demand")
 
 
 class ScenarioRequest(BaseModel):

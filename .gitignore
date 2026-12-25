@@ -6,6 +6,11 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
+# Web page
+node_modules/
+/web/dist/
+*.tsbuildinfo
+
 # Secrets
 .env
 

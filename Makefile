@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test telegram drill drill-end test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -24,7 +24,7 @@ test:  ## Run the fast tests
 test-integration: up  ## Run the tests that need Postgres
 	uv run --env-file .env pytest tests/integration
 
-check: lint test  ## Run everything CI runs
+check: lint test  ## Run lint and tests of the Python code
 
 data:  ## Download demand and weather data and check them
 	uv run python -m gridcast.cli data --region $(REGION)
@@ -45,7 +45,7 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 
 up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
 	$(COMPOSE) up --detach --wait
-	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/create-reader.sh
+	$(COMPOSE) exec -T postgres sh < deploy/compose/postgres/create-reader.sh
 
 down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down
@@ -74,6 +74,19 @@ schedule:  ## Run everything on time, until you stop it (needs `make up`)
 api:  ## Start the API on http://localhost:8000 (try it on /docs, needs `make up`)
 	uv run --env-file .env uvicorn --factory gridcast.serving.main:build --port 8000
 
+web/node_modules: web/package-lock.json
+	npm --prefix web ci
+	@touch web/node_modules
+
+web: web/node_modules  ## Build the web page, so `make api` can serve it (needs Node 22)
+	npm --prefix web run build
+
+web-dev: web/node_modules  ## Work on the web page with live updates (needs a running API)
+	npm --prefix web run dev
+
+check-web: web/node_modules  ## Run lint, tests and build of the web page
+	npm --prefix web run check
+
 image:  ## Build the Docker image
 	docker build --build-arg CODE_VERSION=$$(git rev-parse HEAD) --tag gridcast:local .
 
@@ -87,11 +100,12 @@ load-test:  ## Send 100 requests per second to the running API for one minute
 	uvx --python 3.12 locust@2.48.0 --locustfile tests/load/locustfile.py --headless \
 		--host http://localhost:8000 --users 55 --spawn-rate 55 --run-time 60s --only-summary
 
-smoke-test:  ## Check that the running API answers
+smoke-test:  ## Check that the running API and web page answer
 	curl --fail --silent --show-error http://localhost:8000/health
 	@# 200 with a stored forecast, 404 without one. Anything else is a problem.
 	@code=$$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8000/forecast); \
 		echo " /forecast: $$code"; test "$$code" = 200 -o "$$code" = 404
+	curl --fail --silent --show-error http://localhost:8000/ | grep --quiet '<div id="root">'
 
 challenge:  ## Compare changed features or settings with the model in use, on new days
 	uv run python -m gridcast.cli challenge --region $(REGION)

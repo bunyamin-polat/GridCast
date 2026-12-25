@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from psycopg_pool import ConnectionPool
@@ -12,6 +13,8 @@ from gridcast.config import Config, load_all_configs
 from gridcast.logs import configure_logging
 from gridcast.serving.app import RegionService, create_app
 from gridcast.serving.current_model import CurrentModel
+
+WEB_PAGE = Path("web/dist")
 
 
 def build() -> FastAPI:
@@ -39,6 +42,8 @@ def build() -> FastAPI:
         {key: _make_service(config) for key, config in configs.items()},
         open_store,
         settings.keep_answers_seconds,
+        # Built by `make web`. Without it, there is only the API.
+        web_page=WEB_PAGE if WEB_PAGE.is_dir() else None,
         start=pool.open,
         stop=pool.close,
     )

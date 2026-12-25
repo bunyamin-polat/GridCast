@@ -5,12 +5,15 @@ import logging
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
+from math import ceil
+from pathlib import Path
 from typing import Annotated
 
 import pandas as pd
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg_pool import PoolTimeout
 
 from gridcast.adapters.forecast_store import ForecastStore
@@ -25,6 +28,8 @@ from gridcast.serving.schemas import (
     DayForecastResponse,
     HealthResponse,
     HourForecast,
+    KnownHour,
+    PerformanceResponse,
     RegionResponse,
     ScenarioHour,
     ScenarioRequest,
@@ -51,6 +56,7 @@ def create_app(
     regions: Mapping[str, RegionService],
     open_store: OpenStore,
     keep_answers_seconds: float,
+    web_page: Path | None = None,
     start: Callable[[], None] = lambda: None,
     stop: Callable[[], None] = lambda: None,
 ) -> FastAPI:
@@ -131,12 +137,53 @@ def create_app(
                 HourForecast(
                     time=row["time"].astimezone(config.timezone),
                     forecast_mwh=round(row["forecast_mwh"], 1),
+                    temperature_c=row["temperature_c"],
                 )
                 for row in rows
             ],
         )
         answer = body.model_dump_json().encode()
         answers.save((region, day), answer)
+        return Response(answer, media_type="application/json")
+
+    @app.get("/performance", response_model=PerformanceResponse)
+    def read_performance(region: str = DEFAULT_REGION) -> Response:
+        """Tell how good the forecasts were on the last days with known demand."""
+        config = find_region(region).config
+        answer = answers.get((region, "performance"))
+        if answer is not None:
+            return Response(answer, media_type="application/json")
+
+        today = dt.datetime.now(config.timezone).date()
+        recent = day_limits(today - dt.timedelta(days=21), config)[0], day_limits(today, config)[1]
+        with open_store(region) as store:
+            errors = store.read_performance(days=14)
+            average = store.read_average(*recent)
+            if not errors["days"] or average is None:
+                raise HTTPException(404, f"there is no known demand for {region} yet")
+            last = errors["last_day"]
+            week = day_limits(last - dt.timedelta(days=6), config)[0], day_limits(last, config)[1]
+            hours = store.read_known_hours(*week)
+        body = PerformanceResponse(
+            region=region,
+            recent_average_mwh=round(average, 1),
+            first_day=errors["first_day"],
+            last_day=last,
+            error_mwh=round(errors["model_error"], 1),
+            error_share=round(errors["model_share"], 4),
+            simple_error_share=round(errors["naive_share"], 4),
+            simple_weeks_back=ceil(config.features.safe_lag_hours / 168),
+            last_week=[
+                KnownHour(
+                    time=row["time"].astimezone(config.timezone),
+                    forecast_mwh=round(row["forecast_mwh"], 1),
+                    demand_mwh=row["demand_mwh"],
+                )
+                for row in hours
+            ],
+        )
+        answer = body.model_dump_json().encode()
+        answers.save((region, "performance"), answer)
         return Response(answer, media_type="application/json")
 
     @app.post("/scenario")
@@ -194,6 +241,10 @@ def create_app(
         return HealthResponse(
             status="ok" if database else "unavailable", database=database, models=models
         )
+
+    if web_page is not None:
+        # Last, so that the addresses above always win.
+        app.mount("/", StaticFiles(directory=web_page, html=True))
 
     def load_model(service: RegionService) -> RegisteredModel:
         try:
