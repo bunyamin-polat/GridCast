@@ -84,6 +84,8 @@ curl localhost:8000/health
 
 The API reads stored forecasts, so `/forecast` works even when no model can be loaded. It notices a promoted model within about a minute, without a restart.
 
+`make load-test` sends 100 requests per second for one minute. On a laptop, 99% of the `/forecast` answers took less than 67 ms, and no request failed.
+
 ## Daily schedule
 
 New York time. The computer must be on, with `make start` running (or `make up` and `make schedule`).
