@@ -112,6 +112,14 @@ forecast:
   # forecast "same hour last week" is used instead of the model.
   max_missing_hours: 36
 
+schedule:
+  # New York time, written as "minute hour day month weekday".
+  # The forecast runs at 10:00, so there is one early. It runs again at 10:50 and replaces the
+  # first one, because the newest EIA file appeared at 10:45 on 24 December 2026.
+  forecast: "0,50 10 * * *"
+  compare: "30 11 * * *"
+  retrain: "0 12 1 * *"
+
 database:
   host: localhost
   port: 5434

@@ -66,7 +66,7 @@ def load_recent_demand(
     settings = config.demand
     limits = settings.plausible_mwh
     hours = hours_in_days(first, last, config.timezone)
-    paths = download_demand(client, config.paths.raw / "eia", first, last)
+    paths = download_demand(client, config.paths.raw / "eia", first, last, allow_saved=True)
     demand = clean_recent_demand(read_demand(paths, settings.region), hours, limits.min, limits.max)
     operator = read_operator_forecast(paths, settings.region)
     known = operator["operator_mwh"].between(limits.min, limits.max)

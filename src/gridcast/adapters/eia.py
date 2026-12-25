@@ -32,12 +32,25 @@ def half_years(first: date, last: date) -> list[str]:
     ]
 
 
-def download_demand(client: httpx.Client, folder: Path, first: date, last: date) -> list[Path]:
-    """Download every file that covers the given days and return the newest version of each."""
+def download_demand(
+    client: httpx.Client, folder: Path, first: date, last: date, allow_saved: bool = False
+) -> list[Path]:
+    """Download every file that covers the given days and return the newest version of each.
+
+    With `allow_saved`, the newest saved version is used when a download fails.
+    """
     paths = []
     for half in half_years(first, last):
-        response = client.get(URL.format(half=half))
-        response.raise_for_status()
+        try:
+            response = client.get(URL.format(half=half))
+            response.raise_for_status()
+        except httpx.HTTPError:
+            saved = sorted((folder / half).glob("*.csv*"))
+            if not allow_saved or not saved:
+                raise
+            logger.warning("EIA is not available, using the saved file %s", saved[-1].name)
+            paths.append(saved[-1])
+            continue
         # About 5 times smaller. mtime=0, so the same content always gives the same file.
         content = gzip.compress(response.content, mtime=0)
         path = save_version(content, folder / half, ".csv.gz", datetime.now(UTC))

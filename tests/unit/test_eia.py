@@ -77,3 +77,15 @@ def test_operator_forecast_is_read_from_its_own_column(tmp_path: Path) -> None:
     path = write_csv(tmp_path / "a.csv", "NYIS,01/01/2024,01/01/2024 6:00:00 AM,15193,15000")
 
     assert read_operator_forecast([path], "NYIS")["operator_mwh"].tolist() == [15000.0]
+
+
+def test_saved_file_is_used_only_when_allowed(tmp_path: Path) -> None:
+    saved = tmp_path / "2024_Jan_Jun" / "20240101T000000Z_abc.csv.gz"
+    saved.parent.mkdir()
+    saved.write_bytes(b"")
+    period = (date(2024, 1, 1), date(2024, 1, 2))
+
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+        assert download_demand(client, tmp_path, *period, allow_saved=True) == [saved]
+        with pytest.raises(httpx.HTTPStatusError):
+            download_demand(client, tmp_path, *period)

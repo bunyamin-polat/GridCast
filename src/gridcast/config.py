@@ -114,6 +114,12 @@ class Forecast(_Settings):
     max_missing_hours: int = Field(ge=0)
 
 
+class Schedule(_Settings):
+    forecast: str
+    compare: str
+    retrain: str
+
+
 class Database(_Settings):
     host: str
     port: int
@@ -141,6 +147,7 @@ class Config(_Settings):
     gate: Gate
     retraining: Retraining
     forecast: Forecast
+    schedule: Schedule
     database: Database
     registry: RegistrySettings
     paths: Paths
