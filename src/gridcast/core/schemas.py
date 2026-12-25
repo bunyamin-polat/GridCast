@@ -22,18 +22,20 @@ WEATHER_LIMITS = {
     "dew_point_c": (-60, 35),
     "wind_speed_kmh": (0, 250),
     "cloud_cover_pct": (0, 100),
+    # Sunlight on the ground. Above the atmosphere it is about 1,400.
+    "radiation_wm2": (0, 1400),
 }
 
 
 def weather_schema(other_points: Iterable[str]) -> pa.DataFrameSchema:
     """One row per hour. Each value was forecast 48 hours before `time`.
 
-    The main point has all columns. Another point, such as buffalo, has temperature_c_buffalo and
-    dew_point_c_buffalo.
+    The main point has all columns. Another point, such as buffalo, has temperature_c_buffalo,
+    dew_point_c_buffalo and radiation_wm2_buffalo.
     """
     limits = dict(WEATHER_LIMITS)
     for point in other_points:
-        for kind in ("temperature_c", "dew_point_c"):
+        for kind in ("temperature_c", "dew_point_c", "radiation_wm2"):
             limits[f"{kind}_{point}"] = WEATHER_LIMITS[kind]
     columns = {
         name: pa.Column(float, pa.Check.in_range(*allowed), nullable=True)

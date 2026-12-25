@@ -11,9 +11,10 @@ CSV = """latitude,longitude,elevation,utc_offset_seconds,timezone,timezone_abbre
 40.7,-74.0,27.0,0,GMT,GMT
 
 time,temperature_2m_previous_day2 (°C),dew_point_2m_previous_day2 (°C),\
-wind_speed_10m_previous_day2 (km/h),cloud_cover_previous_day2 (%)
-2024-02-01T00:00,3.8,-1.0,10.5,100
-2024-02-01T01:00,,-1.2,11.0,90
+wind_speed_10m_previous_day2 (km/h),cloud_cover_previous_day2 (%),\
+shortwave_radiation_previous_day2 (W/m²)
+2024-02-01T00:00,3.8,-1.0,10.5,100,0.0
+2024-02-01T01:00,,-1.2,11.0,90,25.0
 """
 
 
@@ -29,6 +30,17 @@ def test_reads_hours_in_utc_and_keeps_missing_values(tmp_path: Path) -> None:
     ]
     assert weather["temperature_c"].isna().tolist() == [False, True]
     assert weather["cloud_cover_pct"].tolist() == [100.0, 90.0]
+
+
+def test_radiation_belongs_to_the_hour_before_its_time_stamp(tmp_path: Path) -> None:
+    path = tmp_path / "weather.csv"
+    path.write_text(CSV, encoding="utf-8")
+
+    radiation = read_weather(path)["radiation_wm2"]
+
+    # The value stamped 01:00 is the average from 00:00 to 01:00, our hour 00:00.
+    assert radiation[0] == 25
+    assert pd.isna(radiation[1])
 
 
 def test_a_change_of_unit_is_rejected(tmp_path: Path) -> None:
@@ -52,5 +64,5 @@ def test_asks_only_for_forecasts_made_48_hours_before(tmp_path: Path) -> None:
         )
 
     variables = requests[0].url.params["hourly"].split(",")
-    assert len(variables) == 4
+    assert len(variables) == 5
     assert all(name.endswith("_previous_day2") for name in variables)

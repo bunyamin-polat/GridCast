@@ -17,14 +17,18 @@ URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
 # "previous_day2" is the value forecast 48 hours before the hour it describes. The forecast for
 # tomorrow is made at 10:00 today, and "previous_day1" would not exist yet for tomorrow evening.
 LEAD_TIME = "previous_day2"
+RADIATION = "radiation_wm2"
 COLUMNS = {
     f"temperature_2m_{LEAD_TIME} (°C)": "temperature_c",
     f"dew_point_2m_{LEAD_TIME} (°C)": "dew_point_c",
     f"wind_speed_10m_{LEAD_TIME} (km/h)": "wind_speed_kmh",
     f"cloud_cover_{LEAD_TIME} (%)": "cloud_cover_pct",
+    f"shortwave_radiation_{LEAD_TIME} (W/m²)": RADIATION,
 }
 # What we load for the other points of a region. More would add little and slow down training.
-FEWER_COLUMNS = {key: name for key, name in COLUMNS.items() if name.endswith("_c")}
+FEWER_COLUMNS = {
+    key: name for key, name in COLUMNS.items() if name.endswith("_c") or name == RADIATION
+}
 # The file starts with three lines about the location: names, values and an empty line.
 LOCATION_LINES = 3
 
@@ -67,4 +71,8 @@ def read_weather(path: Path, columns: Mapping[str, str] = COLUMNS) -> pd.DataFra
     table = table.rename(columns=columns).astype(dict.fromkeys(columns.values(), float))
     time = pd.to_datetime(table["time"], format="%Y-%m-%dT%H:%M", utc=True)
     table["time"] = time.dt.as_unit("us")
+    # Radiation is the average of the hour before its time stamp. The other values are for the
+    # moment itself. Our hours are named by their start, so radiation comes from one hour later.
+    radiation = table.set_index("time")[RADIATION]
+    table[RADIATION] = radiation.reindex(table["time"] + pd.Timedelta(hours=1)).to_numpy()
     return table[["time", *columns.values()]]

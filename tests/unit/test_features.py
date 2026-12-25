@@ -46,6 +46,7 @@ def make_tables(day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
             "dew_point_c": 10.0,
             "wind_speed_kmh": 5.0,
             "cloud_cover_pct": 50.0,
+            "radiation_wm2": 100.0,
         }
     )
     return demand, weather
@@ -211,6 +212,18 @@ def test_every_point_gets_its_own_average_temperature() -> None:
     difference = features["temperature_c_buffalo"] - features["temperature_mean_24h_buffalo"]
     assert difference.eq(11.5).all()
     assert features["temperature_mean_24h"].eq(20).all()
+
+
+def test_sunlight_is_the_average_of_all_points() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    weather["radiation_wm2_buffalo"] = np.arange(len(weather), dtype=float)
+    at = weather.set_index("time")["radiation_wm2_buffalo"]
+
+    features = build(NORMAL_DAY, demand, weather)
+
+    expected = (100 + at.loc[features["time"]].to_numpy()) / 2
+    assert features["radiation_mean"].tolist() == expected.tolist()
+    assert not [name for name in features if name.startswith("radiation_wm2")]
 
 
 ZURICH = SETTINGS.model_copy(

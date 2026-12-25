@@ -40,6 +40,7 @@ def make_weather() -> pd.DataFrame:
             "dew_point_c": 5.0,
             "wind_speed_kmh": 5.0,
             "cloud_cover_pct": 50.0,
+            "radiation_wm2": 100.0,
         }
     )
 

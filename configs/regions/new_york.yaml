@@ -28,8 +28,8 @@ weather:
   # The main point is New York City, where much of the state's demand is.
   latitude: 40.71
   longitude: -74.01
-  # One city for each of the other 10 load zones of the state's grid. For these, only temperature
-  # and dew point are used. See docs/adr/0006-weather-for-the-whole-state.md.
+  # One city for each of the other 10 load zones of the state's grid. For these, only temperature,
+  # dew point and radiation are used. See docs/adr/0006-weather-for-the-whole-state.md.
   other_points:
     buffalo: {latitude: 42.89, longitude: -78.88}  # zone A
     rochester: {latitude: 43.16, longitude: -77.61}  # zone B
