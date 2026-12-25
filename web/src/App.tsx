@@ -90,10 +90,10 @@ export function App() {
         ) : ready ? (
           <>
             <NextDay key={data.region} {...data} />
+            {data.performance && <Accuracy region={data.region} performance={data.performance} />}
             {data.forecast.source === 'model' && (
               <WhatIf key={`${data.region} ${data.forecast.date}`} region={data.region} forecast={data.forecast} />
             )}
-            {data.performance && <Accuracy region={data.region} performance={data.performance} />}
             <HowItWorks region={data.region} />
           </>
         ) : (

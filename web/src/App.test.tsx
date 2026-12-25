@@ -32,6 +32,15 @@ const PERFORMANCE = {
   ],
 }
 
+/** Nine days. The forecast is always 200, and real use is 200 plus the day of the month. */
+const HISTORY = Array.from({ length: 9 }, (_, index) => index + 10).flatMap((date) =>
+  hours(200).map(({ time }) => ({
+    time: time.replace('-26T', `-${date}T`),
+    forecast_mwh: 200,
+    demand_mwh: 200 + date,
+  })),
+)
+
 type Answer = { status?: number; body?: unknown }
 let answer: (address: string, body: { temperature_change_c?: number }) => Answer
 const asked: string[] = []
@@ -41,6 +50,7 @@ beforeEach(() => {
   answer = (address, body) => {
     if (address === '/regions') return { body: REGIONS }
     if (address.startsWith('/performance')) return { body: PERFORMANCE }
+    if (address.startsWith('/history')) return { body: { hours: HISTORY } }
     if (address.startsWith('/scenario')) {
       const effect = -2 * (body.temperature_change_c ?? 0)
       const changed = hours(200).map((hour) => ({ ...hour, scenario_mwh: hour.forecast_mwh + effect }))
@@ -155,9 +165,13 @@ test('does not say it once all shown days are real daily forecasts', async () =>
   const usual = answer
   const week = [{ time: '2026-12-26T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 }]
   answer = (address, body) =>
-    address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)
+    address.startsWith('/performance')
+      ? { body: { ...PERFORMANCE, last_week: week } }
+      : address.startsWith('/history')
+        ? { status: 503 }
+        : usual(address, body)
   render(<App />)
-  await screen.findByText('The last week with known data')
+  await screen.findByRole('heading', { name: 'Saturday 26 December' })
   expect(screen.queryByText(/calculated later/)).toBeNull()
 })
 
@@ -179,4 +193,24 @@ test('the average day is only drawn when every hour of it is known', async () =>
   render(<App />)
   await screen.findByRole('heading', { level: 1 })
   expect(screen.queryByText(/^Average day/)).toBeNull()
+})
+
+test('past weeks and days show the forecast next to real use', async () => {
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: '12 December to 18 December' })).toBeTruthy()
+
+  // The oldest week only has the two days that are left.
+  fireEvent.click(await screen.findByRole('button', { name: 'Earlier week' }))
+  expect(screen.getByRole('heading', { name: '10 December to 11 December' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Earlier week' })).toHaveProperty('disabled', true)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+  expect(screen.getByRole('heading', { name: 'Friday 18 December' })).toBeTruthy()
+  expect(screen.getByText('5,232')).toBeTruthy() // 24 hours of 218
+  expect(screen.getByText('4,800')).toBeTruthy() // 24 hours of 200
+  expect(screen.getByText('8.3%')).toBeTruthy() // 18 / 218
+  expect(screen.getByRole('button', { name: 'Later day' })).toHaveProperty('disabled', true)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier day' }))
+  expect(screen.getByRole('heading', { name: 'Thursday 17 December' })).toBeTruthy()
 })

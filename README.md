@@ -105,6 +105,7 @@ Run `make start` and open http://localhost:8000. The page is made for people who
 
 - When will the region use the most electricity tomorrow, and how much?
 - What would change if it were colder or warmer?
+- What did we forecast for a past day or week, and what really happened?
 - How good were the last forecasts, next to a simple rule?
 - How is a forecast made? With links to the code and the test results.
 
@@ -127,6 +128,9 @@ curl localhost:8000/health
 
 # How good were the last forecasts? (at most 14 days)
 curl 'localhost:8000/performance?region=zurich'
+
+# Forecast and real use of up to 28 past days
+curl 'localhost:8000/history?region=zurich'
 
 # Which regions are there?
 curl localhost:8000/regions

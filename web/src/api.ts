@@ -47,6 +47,8 @@ async function ask<T>(address: string, options?: RequestInit): Promise<T> {
 
 export const readRegions = () => ask<Region[]>('/regions')
 
+export const readHistory = (region: string) => ask<{ hours: KnownHour[] }>(`/history?region=${region}`)
+
 export const readPerformance = (region: string) => ask<Performance>(`/performance?region=${region}`)
 
 /** Tomorrow's forecast. It is made at 10:00, so earlier in the day this is the one for today. */

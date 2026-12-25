@@ -180,6 +180,12 @@ function DayChart({ forecast, peak, week }: { forecast: Forecast; peak: number; 
         </div>
       </div>
       <Temperatures hours={hours} every={every} width={width} x={x} />
+      {hours.some((hour) => hour.temperature_c !== null) && (
+        <p className="hint">
+          Temperature: forecast of the American weather service NOAA (GFS model), through{' '}
+          <a href="https://open-meteo.com/">Open-Meteo</a>. Our forecast uses the same values.
+        </p>
+      )}
     </figure>
   )
 }
