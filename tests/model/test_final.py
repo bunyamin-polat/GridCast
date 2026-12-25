@@ -58,9 +58,10 @@ def test_a_model_that_learned_the_weather_passes_the_gate(config: Config) -> Non
 def test_a_model_that_is_not_better_than_naive_does_not_pass(config: Config) -> None:
     path = config.paths.interim / "demand.parquet"
     demand = pd.read_parquet(path)
-    # Every week is exactly the same, so "same hour last week" is always right.
+    # Every week is exactly the same, so "same hour last week" is almost always right.
     week = np.random.default_rng(0).uniform(12_000, 25_000, 168)
     demand["demand_mwh"] = np.resize(week, len(demand))
+    demand.loc[::50, "demand_mwh"] += 1  # a small error, so there is something to compare
     demand.to_parquet(path)
 
     result = train_and_test(config)
