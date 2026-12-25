@@ -112,6 +112,11 @@ There is always a forecast for tomorrow:
 
 `make retrain` checks the model in use on the newest days. Once there are 28 of them, a new model competes with it week by week. Neither model has seen the week it forecasts. If the new model passes the quality gate and is at least as good, a person decides whether to use it.
 
+## From code to a running image
+
+- **Every pull request:** lint, tests, database tests, and a check of the running Docker image.
+- **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
+
 ## Decisions
 
 Short notes on why things are built this way are in [`docs/adr/`](docs/adr/).

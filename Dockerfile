@@ -32,6 +32,9 @@ COPY --from=build /app/.venv ./.venv
 COPY configs ./configs
 COPY pipelines ./pipelines
 
+# Shows the image on the page of this repository.
+LABEL org.opencontainers.image.source=https://github.com/bunyamin-polat/GridCast
+
 # There is no git inside the image, so the build passes the commit.
 ARG CODE_VERSION=unknown
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 CODE_VERSION=$CODE_VERSION
