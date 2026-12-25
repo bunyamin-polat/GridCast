@@ -115,6 +115,7 @@ There is always a forecast for tomorrow:
 ## From code to a running image
 
 - **Every pull request:** lint, tests, database tests, and a check of the running Docker image.
+- **When the model can change:** a comment shows its error before and after, on the 2025 validation period.
 - **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
 
 ## Decisions

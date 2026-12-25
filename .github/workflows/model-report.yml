@@ -1,0 +1,53 @@
+name: Model report
+
+# When a pull request can change the model, train it before and after the change on the 2025
+# validation period and write the difference in a comment. It uses the real data sources, so it
+# is not a required check.
+on:
+  pull_request:
+    paths:
+      - src/gridcast/core/**
+      - src/gridcast/training/**
+      - src/gridcast/adapters/eia.py
+      - src/gridcast/adapters/weather.py
+      - configs/base.yaml
+      - uv.lock
+      - .github/workflows/model-report.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: model-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: after
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Run both backtests
+        run: |
+          for version in before after; do
+            (cd "$version" && uv sync --locked --quiet && make data backtest)
+          done
+      - name: Write the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          cd after
+          uv run python -m gridcast.training.report \
+            ../before/data/reports/backtest.csv data/reports/backtest.csv > ../comment.md
+          cat ../comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$NUMBER" --edit-last --create-if-none --body-file ../comment.md
