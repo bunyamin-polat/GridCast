@@ -23,7 +23,7 @@ def load_demand(client: httpx.Client, config: Config) -> tuple[pd.DataFrame, pd.
     """Download demand and clean it. Also return the grid operator's forecast."""
     settings = config.demand
     first, last = settings.period.start, settings.period.end
-    paths = download_demand(client, config.paths.raw / "eia", first, last)
+    paths = download_demand(client, config.paths.raw / "eia", settings.region, first, last)
     operator = read_operator_forecast(paths, settings.region)
     plausible = settings.plausible_mwh
     known = operator["operator_mwh"].between(plausible.min, plausible.max)
@@ -66,7 +66,8 @@ def load_recent_demand(
     settings = config.demand
     limits = settings.plausible_mwh
     hours = hours_in_days(first, last, config.timezone)
-    paths = download_demand(client, config.paths.raw / "eia", first, last, allow_saved=True)
+    folder = config.paths.raw / "eia"
+    paths = download_demand(client, folder, settings.region, first, last, allow_saved=True)
     demand = clean_recent_demand(read_demand(paths, settings.region), hours, limits.min, limits.max)
     operator = read_operator_forecast(paths, settings.region)
     known = operator["operator_mwh"].between(limits.min, limits.max)

@@ -1,7 +1,7 @@
 """Downloads and reads hourly demand from EIA-930."""
 
-import gzip
 import logging
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -18,6 +18,13 @@ HOUR_END = "UTC Time at End of Hour"
 DEMAND = "Demand (MW)"
 OPERATOR_FORECAST = "Demand Forecast (MW)"
 
+ATTEMPTS = 3
+WAIT_SECONDS = 10.0
+
+
+class IncompleteDownloadError(httpx.HTTPError):
+    """The source answered, but a part of the file is missing."""
+
 
 def half_years(first: date, last: date) -> list[str]:
     """Name the six-month files that cover the given days, such as 2024_Jan_Jun."""
@@ -33,7 +40,12 @@ def half_years(first: date, last: date) -> list[str]:
 
 
 def download_demand(
-    client: httpx.Client, folder: Path, first: date, last: date, allow_saved: bool = False
+    client: httpx.Client,
+    folder: Path,
+    region: str,
+    first: date,
+    last: date,
+    allow_saved: bool = False,
 ) -> list[Path]:
     """Download every file that covers the given days and return the newest version of each.
 
@@ -42,8 +54,7 @@ def download_demand(
     paths = []
     for half in half_years(first, last):
         try:
-            response = client.get(URL.format(half=half))
-            response.raise_for_status()
+            content = _fetch(client, URL.format(half=half), region)
         except httpx.HTTPError:
             saved = sorted((folder / half).glob("*.csv*"))
             if not allow_saved or not saved:
@@ -51,12 +62,39 @@ def download_demand(
             logger.warning("EIA is not available, using the saved file %s", saved[-1].name)
             paths.append(saved[-1])
             continue
-        # About 5 times smaller. mtime=0, so the same content always gives the same file.
-        content = gzip.compress(response.content, mtime=0)
         path = save_version(content, folder / half, ".csv.gz", datetime.now(UTC))
         logger.info("demand %s: %s", half, path.name)
         paths.append(path)
     return paths
+
+
+def _fetch(client: httpx.Client, url: str, region: str) -> bytes:
+    """Download one file. Try again when the source fails or sends only a part of the file."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            response = client.get(url)
+            response.raise_for_status()
+            if not _is_complete(response.content, region):
+                raise IncompleteDownloadError(f"{url} was not sent completely")
+            return response.content
+        except httpx.HTTPError as error:
+            if attempt == ATTEMPTS:
+                raise
+            logger.warning("download %d of %d failed: %s", attempt, ATTEMPTS, error)
+            time.sleep(WAIT_SECONDS)
+    raise AssertionError("unreachable")
+
+
+def _is_complete(content: bytes, region: str) -> bool:
+    """Check that the file has our region and goes on after it.
+
+    Rows are sorted by region. On 25 December 2026 a download ended early without any error, and
+    New York was missing from it.
+    """
+    name = region.encode()
+    has_region = b"\n" + name + b"," in content or b'\n"' + name + b'",' in content
+    last_line = content.rstrip(b"\r\n").rpartition(b"\n")[2]
+    return has_region and content.endswith(b"\n") and not last_line.lstrip(b'"').startswith(name)
 
 
 def read_demand(paths: list[Path], region: str) -> pd.DataFrame:
