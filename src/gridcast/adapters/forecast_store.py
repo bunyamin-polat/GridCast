@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS forecasts (
     saved_at      timestamptz      NOT NULL DEFAULT now(),
     PRIMARY KEY (region, target_time, issue_time, model_version)
 );
+ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS problem text;  -- why the fallback was used
 
 -- What the model saw for each hour, so "what if" questions do not need new downloads.
 CREATE TABLE IF NOT EXISTS forecast_inputs (
@@ -62,11 +63,13 @@ END $$
 
 # Running the same forecast again replaces the rows instead of adding new ones.
 SAVE = """
-INSERT INTO forecasts (region, target_time, issue_time, model_version, source, forecast_mwh)
-VALUES (%s, %s, %s, %s, %s, %s)
+INSERT INTO forecasts
+    (region, target_time, issue_time, model_version, source, forecast_mwh, problem)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (region, target_time, issue_time, model_version)
 DO UPDATE SET source = EXCLUDED.source,
               forecast_mwh = EXCLUDED.forecast_mwh,
+              problem = EXCLUDED.problem,
               saved_at = now()
 """
 
@@ -117,7 +120,12 @@ class ForecastStore:
         self._connection.execute(CREATE_TABLES)
 
     def save(
-        self, values: pd.Series, issue_time: datetime, model_version: str, source: str
+        self,
+        values: pd.Series,
+        issue_time: datetime,
+        model_version: str,
+        source: str,
+        problem: str | None = None,
     ) -> None:
         """Save one value per hour. The index holds the start of each hour."""
         rows = [
@@ -128,6 +136,7 @@ class ForecastStore:
                 model_version,
                 source,
                 float(value),
+                problem,
             )
             for time, value in values.items()
         ]

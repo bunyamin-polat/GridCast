@@ -1,10 +1,10 @@
 """Commands to run GridCast from the terminal."""
 
 import argparse
-import logging
 
 from gridcast.config import list_regions, load_config
 from gridcast.jobs import data, forecasting, retraining, training
+from gridcast.logs import configure_logging, run_job
 
 COMMANDS = {
     "data": data.run_data,
@@ -27,9 +27,8 @@ def main() -> None:
     parser.add_argument("--region", choices=list_regions(), default="new_york")
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    COMMANDS[args.command](load_config(args.region))
+    configure_logging()
+    run_job(args.command, COMMANDS[args.command], load_config(args.region))
 
 
 if __name__ == "__main__":

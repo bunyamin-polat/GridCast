@@ -34,7 +34,7 @@ make setup   # install Python packages and git hooks
 make data    # download demand and weather data and check them (about 530 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
-make up      # start Postgres, MLflow (localhost:5001) and Prefect (localhost:4200)
+make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200) and Grafana (localhost:3000)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use
 make forecast # forecast tomorrow and store it in Postgres
@@ -146,6 +146,12 @@ There is always a forecast for tomorrow:
 ## New data, new model?
 
 `make retrain` checks the model in use on the newest days. Once there are 28 of them, a new model competes with it week by week. Neither model has seen the week it forecasts. If the new model passes the quality gate and is at least as good, a person decides whether to use it.
+
+## Logs
+
+All services write to one place. Open http://localhost:3000/d/gridcast-logs to see what is running and what went wrong. The "Problems" box shows each error with its reason, for example that the weather service could not be reached. Logs are kept for 30 days.
+
+Only services in Docker are included. Commands that you run yourself, such as `make forecast`, only write to your terminal.
 
 ## From code to a running image
 

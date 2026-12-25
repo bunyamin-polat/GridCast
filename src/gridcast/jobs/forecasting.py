@@ -132,6 +132,7 @@ def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
                 forecast.issue_time.to_pydatetime(),
                 forecast.model_version,
                 forecast.source,
+                forecast.problem,
             )
             if forecast.features is not None:
                 store.save_inputs(forecast.features, forecast.issue_time.to_pydatetime())
