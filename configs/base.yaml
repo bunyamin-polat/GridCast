@@ -1,0 +1,7 @@
+timezone: America/New_York
+
+# Local target days. Both the start and the end day are included.
+split:
+  train: {start: 2024-02-01, end: 2025-01-31}
+  validation: {start: 2025-02-01, end: 2025-12-31}
+  test: {start: 2026-01-01, end: 2026-11-30}
