@@ -19,7 +19,7 @@ def make_raw(**columns: list[float | None]) -> pd.DataFrame:
 
 
 def test_rounding_errors_in_cloud_cover_are_corrected() -> None:
-    weather = clean_weather(make_raw(cloud_cover_pct=[-1, 0, 100, 101]), HOURS, 0)
+    weather = clean_weather(make_raw(cloud_cover_pct=[-1, 0, 100, 101]), HOURS, HOURS[0], 0)
 
     assert weather["cloud_cover_pct"].tolist() == [0, 0, 100, 100]
 
@@ -30,9 +30,15 @@ def test_rounding_errors_in_cloud_cover_are_corrected() -> None:
 )
 def test_impossible_weather_is_rejected(column: str, bad: float) -> None:
     with pytest.raises(SchemaError, match=column):
-        clean_weather(make_raw(**{column: [bad, 1, 1, 1]}), HOURS, 0)
+        clean_weather(make_raw(**{column: [bad, 1, 1, 1]}), HOURS, HOURS[0], 0)
 
 
 def test_gap_in_one_column_is_rejected() -> None:
     with pytest.raises(DataQualityError, match="dew_point_c is missing in 25.00%"):
-        clean_weather(make_raw(dew_point_c=[None, 0, 0, 0]), HOURS, 0.1)
+        clean_weather(make_raw(dew_point_c=[None, 0, 0, 0]), HOURS, HOURS[0], 0.1)
+
+
+def test_gap_in_the_older_forecasts_is_allowed_and_stays_missing() -> None:
+    weather = clean_weather(make_raw(dew_point_c=[None, 0, 0, 0]), HOURS, HOURS[1], 0)
+
+    assert weather["dew_point_c"].isna().tolist() == [True, False, False, False]

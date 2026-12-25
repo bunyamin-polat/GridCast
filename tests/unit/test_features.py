@@ -153,6 +153,16 @@ def test_heating_and_cooling_degrees(temperature: float, heating: float, cooling
     assert features["cooling_degrees"].eq(cooling).all()
 
 
+def test_average_temperature_covers_the_24_hours_up_to_the_target() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    weather["temperature_c"] = np.arange(len(weather), dtype=float)
+
+    features = build(NORMAL_DAY, demand, weather)
+
+    # Values rise by one every hour, so the average is 11.5 below the last one.
+    assert (features["temperature_c"] - features["temperature_mean_24h"]).eq(11.5).all()
+
+
 def test_missing_demand_value_gives_a_missing_lag() -> None:
     demand, weather = make_tables(NORMAL_DAY)
     first = hours_in_days(NORMAL_DAY, NORMAL_DAY, NEW_YORK)[0]

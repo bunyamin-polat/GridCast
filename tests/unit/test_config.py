@@ -21,7 +21,7 @@ def test_base_config_loads() -> None:
     config = load_config(BASE_CONFIG)
 
     assert config.timezone.key == "America/New_York"
-    assert config.split.train.start == date(2024, 2, 1)
+    assert config.split.train.start == date(2021, 4, 1)
     assert config.split.test.end == date(2026, 11, 30)
 
 

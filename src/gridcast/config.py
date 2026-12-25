@@ -73,12 +73,23 @@ class Weather(_Settings):
     longitude: float = Field(ge=-180, le=180)
     model: str
     period: Period
+    complete_from: date
     max_missing_share: float = Field(ge=0, le=1)
 
 
 class Backtest(_Settings):
     block_starts: tuple[date, ...] = Field(min_length=1)
     gap_hours: int = Field(ge=SAFE_LAG_HOURS)
+
+
+class Models(_Settings):
+    seed: int
+    parameters: dict[str, dict[str, float | int]]
+
+
+class Tuning(_Settings):
+    trials: dict[str, int]
+    space: dict[str, dict[str, list[float | int]]]
 
 
 class Evaluation(_Settings):
@@ -99,6 +110,8 @@ class Config(_Settings):
     weather: Weather
     features: FeatureSettings
     backtest: Backtest
+    models: Models
+    tuning: Tuning
     evaluation: Evaluation
     paths: Paths
 

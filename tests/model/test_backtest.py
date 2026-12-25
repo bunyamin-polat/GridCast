@@ -20,7 +20,14 @@ BLOCKS = make_blocks(
 def make_dataset() -> pd.DataFrame:
     time = hours_in_days(date(2025, 1, 1), date(2025, 1, 20), NEW_YORK)
     demand = np.arange(len(time), dtype=float) + 1000
-    return pd.DataFrame({"time": time, "demand_lag_168h": demand - 168, "demand_mwh": demand})
+    return pd.DataFrame(
+        {
+            "time": time,
+            "temperature_c": 1.0,
+            "demand_lag_168h": demand - 168,
+            "demand_mwh": demand,
+        }
+    )
 
 
 class Recorder:
@@ -60,13 +67,16 @@ def test_each_block_uses_a_model_trained_only_on_the_time_before_it() -> None:
     assert (forecast <= actual - 49).all()
 
 
-def test_hours_without_demand_are_not_used_for_training() -> None:
+@pytest.mark.parametrize("column", ["demand_mwh", "temperature_c"])
+def test_hours_without_demand_or_temperature_are_not_used_for_training(column: str) -> None:
     dataset = make_dataset()
-    dataset.loc[dataset["time"] == BLOCKS[0].train[-1], "demand_mwh"] = np.nan
+    last = dataset["time"] == BLOCKS[0].train[-1]
+    expected = dataset.loc[last, "demand_mwh"].item() - 1
+    dataset.loc[last, column] = np.nan
 
     forecast = run_backtest(Recorder, dataset, BLOCKS)
 
-    assert forecast.notna().all()
+    assert forecast.iloc[0] == expected
 
 
 def test_naive_uses_last_week_and_then_the_week_before() -> None:
@@ -76,7 +86,7 @@ def test_naive_uses_last_week_and_then_the_week_before() -> None:
 
 
 def test_models_with_different_hours_cannot_be_compared() -> None:
-    dataset = make_dataset().assign(hour=0, day_of_week=0, is_holiday=0, temperature_c=1.0)
+    dataset = make_dataset().assign(hour=0, day_of_week=0, is_holiday=0)
     forecast = dataset["demand_mwh"]
 
     with pytest.raises(ValueError, match="b does not forecast the same hours"):
@@ -84,7 +94,7 @@ def test_models_with_different_hours_cannot_be_compared() -> None:
 
 
 def test_slices_without_hours_are_left_out() -> None:
-    dataset = make_dataset().assign(hour=0, day_of_week=0, is_holiday=0, temperature_c=1.0)
+    dataset = make_dataset().assign(hour=0, day_of_week=0, is_holiday=0)
 
     scores = score_forecasts(dataset, {"a": dataset["demand_mwh"]}, NEW_YORK, (0,), 0.05)
 
