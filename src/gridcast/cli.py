@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -12,7 +13,11 @@ from gridcast.adapters.weather import download_weather, read_weather
 from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import clean_demand
+from gridcast.core.features import build_features
 from gridcast.core.weather import clean_weather
+from gridcast.training.backtest import make_blocks, run_backtest
+from gridcast.training.baseline import SeasonalNaive
+from gridcast.training.evaluate import score_forecasts
 
 logger = logging.getLogger(__name__)
 
@@ -60,21 +65,67 @@ def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
         logger.warning("%s: missing value at %s", name, time)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="gridcast", description=__doc__)
-    parser.add_argument("command", choices=["data"])
-    parser.add_argument("--config", type=Path, default=Path("configs/base.yaml"))
-    args = parser.parse_args()
+def load_dataset(config: Config, first: date, last: date) -> pd.DataFrame:
+    """Build features and add actual demand for the given local days."""
+    demand = pd.read_parquet(config.paths.interim / "demand.parquet")
+    weather = pd.read_parquet(config.paths.interim / "weather.parquet")
+    hours = hours_in_days(first, last, config.timezone)
+    features = build_features(demand, weather, hours, config.timezone, config.features)
+    return features.merge(demand, on="time", how="left", validate="one_to_one")
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    config = load_config(args.config)
 
+def run_data(config: Config) -> None:
+    """Download, check and save all source data."""
     # The sources can be slow, and a failed connection is worth a few more tries.
     transport = httpx.HTTPTransport(retries=3)
     with httpx.Client(transport=transport, timeout=60, follow_redirects=True) as client:
         save_table(load_demand(client, config), "demand", config)
         save_table(load_weather(client, config), "weather", config)
+
+
+def run_validation(config: Config) -> None:
+    """Compare the models on the validation period."""
+    split = config.split
+    # The test period is not even loaded.
+    dataset = load_dataset(config, split.train.start, split.validation.end)
+    blocks = make_blocks(
+        split.train.start,
+        config.backtest.block_starts,
+        split.validation.end,
+        config.backtest.gap_hours,
+        config.timezone,
+    )
+    forecasts = {"naive": run_backtest(SeasonalNaive, dataset, blocks)}
+    scores = score_forecasts(
+        dataset,
+        forecasts,
+        config.timezone,
+        config.evaluation.peak_hours,
+        config.evaluation.extreme_share,
+    )
+    config.paths.reports.mkdir(parents=True, exist_ok=True)
+    scores.to_csv(config.paths.reports / "backtest.csv", index=False)
+    logger.info("validation results\n%s", format_scores(scores))
+
+
+def format_scores(scores: pd.DataFrame) -> str:
+    """Round the scores for reading."""
+    table = scores.assign(mape=(scores["mape"] * 100).round(1))
+    return table.round({"mae": 0, "rmse": 0, "p90": 0}).to_string(index=False)
+
+
+COMMANDS = {"data": run_data, "backtest": run_validation}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="gridcast", description=__doc__)
+    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("--config", type=Path, default=Path("configs/base.yaml"))
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    COMMANDS[args.command](load_config(args.config))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from gridcast.core.features import FeatureSettings
+from gridcast.core.features import SAFE_LAG_HOURS, FeatureSettings
 
 
 class _Settings(BaseModel):
@@ -76,9 +76,20 @@ class Weather(_Settings):
     max_missing_share: float = Field(ge=0, le=1)
 
 
+class Backtest(_Settings):
+    block_starts: tuple[date, ...] = Field(min_length=1)
+    gap_hours: int = Field(ge=SAFE_LAG_HOURS)
+
+
+class Evaluation(_Settings):
+    peak_hours: tuple[int, ...]
+    extreme_share: float = Field(gt=0, lt=0.5)
+
+
 class Paths(_Settings):
     raw: Path
     interim: Path
+    reports: Path
 
 
 class Config(_Settings):
@@ -87,7 +98,18 @@ class Config(_Settings):
     demand: Demand
     weather: Weather
     features: FeatureSettings
+    backtest: Backtest
+    evaluation: Evaluation
     paths: Paths
+
+    @model_validator(mode="after")
+    def _check_blocks_fill_the_validation_period(self) -> Self:
+        starts, validation = self.backtest.block_starts, self.split.validation
+        if list(starts) != sorted(set(starts)):
+            raise ValueError("backtest blocks must be in time order")
+        if starts[0] != validation.start or starts[-1] > validation.end:
+            raise ValueError("backtest blocks must cover exactly the validation period")
+        return self
 
 
 def load_config(path: Path) -> Config:

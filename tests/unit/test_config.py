@@ -50,3 +50,12 @@ def test_unknown_setting_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError, match="timezon"):
         load_config(path)
+
+
+def test_backtest_must_start_with_the_validation_period(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    text = BASE_CONFIG.read_text(encoding="utf-8")
+    path.write_text(text.replace("[2025-02-01, ", "[2025-03-01, "), encoding="utf-8")
+
+    with pytest.raises(ValidationError, match="must cover exactly the validation period"):
+        load_config(path)
