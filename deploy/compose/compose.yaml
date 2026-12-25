@@ -5,6 +5,7 @@ name: gridcast
 services:
   postgres:
     image: postgres:17.12-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
@@ -24,6 +25,7 @@ services:
   mlflow:
     # Keep this version the same as mlflow in pyproject.toml.
     image: ghcr.io/mlflow/mlflow:v3.18.1-full
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -33,6 +35,7 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5000
+      --workers 1
       --backend-store-uri postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
       --artifacts-destination /artifacts
       --allowed-hosts localhost:*,127.0.0.1:*,mlflow:*
@@ -54,6 +57,7 @@ services:
   prefect:
     # Keep this version the same as prefect in pyproject.toml.
     image: prefecthq/prefect:3.9.8-python3.12
+    restart: unless-stopped
     environment:
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
       PREFECT_HOME: /data
@@ -72,11 +76,58 @@ services:
       timeout: 5s
       retries: 24
 
+  loki:
+    # Stores the logs of all services and searches them.
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki.yaml
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+
+  alloy:
+    # Reads the output of our containers and sends it to Loki.
+    image: grafana/alloy:v1.22.1
+    restart: unless-stopped
+    command: run --disable-reporting --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # This gives access to Docker itself. Fine on your own computer, not on a shared server.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+
+  grafana:
+    # Shows logs, and later numbers and alerts. Nobody has to log in, so keep it on 127.0.0.1.
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_LOG_LEVEL: warn
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
   api:
     profiles: [app]
     image: &image ${GRIDCAST_IMAGE:-gridcast:local}
     environment: &environment
       GRIDCAST_ENVIRONMENT: compose
+      GRIDCAST_LOG_FORMAT: json
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on: &services
@@ -119,4 +170,7 @@ volumes:
   postgres-data:
   mlflow-artifacts:
   prefect-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
   api-data:

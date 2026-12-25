@@ -16,26 +16,30 @@ from prefect.schedules import Cron
 from gridcast.config import Config, load_all_configs, load_config
 from gridcast.jobs.forecasting import run_comparison, run_forecast
 from gridcast.jobs.retraining import run_retraining
+from gridcast.logs import make_handler, run_job
 
-logging.getLogger("gridcast").setLevel(logging.INFO)
+# Prefect replaces the normal log settings, so our own messages get their own output for Loki.
+_logger = logging.getLogger("gridcast")
+_logger.setLevel(logging.INFO)
+_logger.addHandler(make_handler())
 
 
 @flow(name="forecast", retries=2, retry_delay_seconds=60, timeout_seconds=600)
 def forecast_flow(region: str) -> None:
     """Forecast tomorrow. If the model cannot run, the job itself uses last week's demand."""
-    run_forecast(load_config(region))
+    run_job("forecast", run_forecast, load_config(region))
 
 
 @flow(name="compare", retries=2, retry_delay_seconds=300, timeout_seconds=600)
 def compare_flow(region: str) -> None:
     """Compare stored forecasts with actual demand."""
-    run_comparison(load_config(region))
+    run_job("compare", run_comparison, load_config(region))
 
 
 @flow(name="retrain", retries=1, retry_delay_seconds=600, timeout_seconds=1800)
 def retrain_flow(region: str) -> None:
     """Let a new model compete. It never puts a model in use, a person does that."""
-    run_retraining(load_config(region))
+    run_job("retrain", run_retraining, load_config(region))
 
 
 def plan(job: Flow, cron: str, config: Config) -> object:

@@ -129,3 +129,12 @@ def test_old_tables_get_a_region_and_keep_their_rows() -> None:
     with open_store("zurich") as store:
         assert store.read(HOURS[0], HOURS[1]).empty
         store.save(values(5.0), ISSUE, "1", "model")  # the same hour and version, another region
+
+
+@pytest.mark.usefixtures("_schema")
+def test_the_reason_for_a_fallback_is_kept() -> None:
+    with open_store() as store:
+        store.save(values(100.0), ISSUE, "naive", "fallback", "ConnectionError: no weather")
+        rows = store._connection.execute("SELECT DISTINCT problem FROM forecasts").fetchall()
+
+    assert rows == [("ConnectionError: no weather",)]

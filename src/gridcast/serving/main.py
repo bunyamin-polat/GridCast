@@ -1,6 +1,5 @@
 """Starts the API with the real database and model: `make api`."""
 
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -10,12 +9,13 @@ from psycopg_pool import ConnectionPool
 from gridcast.adapters.forecast_store import ForecastStore, connection_settings
 from gridcast.adapters.registry import Registry
 from gridcast.config import Config, load_all_configs
+from gridcast.logs import configure_logging
 from gridcast.serving.app import RegionService, create_app
 from gridcast.serving.current_model import CurrentModel
 
 
 def build() -> FastAPI:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    configure_logging()
     configs = load_all_configs()
     # Database and serving settings are the same for all regions.
     shared = next(iter(configs.values()))

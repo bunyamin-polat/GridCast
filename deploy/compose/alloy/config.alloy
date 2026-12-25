@@ -1,0 +1,56 @@
+// Find the containers of this project.
+discovery.docker "gridcast" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=gridcast"]
+  }
+}
+
+// Name each log after its service, such as api or scheduler.
+discovery.relabel "gridcast" {
+  targets = discovery.docker.gridcast.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "gridcast" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.gridcast.output
+  forward_to = [loki.process.gridcast.receiver]
+}
+
+// Our own code writes JSON. Other services write plain text, which passes through unchanged.
+// Only values with few options become labels. The rest stays searchable inside the message.
+loki.process "gridcast" {
+  // Docker asks every service for its health every few seconds.
+  stage.drop {
+    expression = "GET (/api)?/health "
+  }
+
+  // Prefect prints our messages a second time, as text.
+  stage.drop {
+    expression = "\\| gridcast\\."
+  }
+
+  stage.json {
+    expressions = {level = "", job = "", region = ""}
+  }
+
+  stage.labels {
+    values = {level = "", job = "", region = ""}
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

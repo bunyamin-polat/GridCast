@@ -43,7 +43,7 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 .env:
 	cp .env.example .env
 
-up: .env  ## Start Postgres, MLflow (http://localhost:5001) and Prefect (http://localhost:4200)
+up: .env  ## Start Postgres, MLflow (http://localhost:5001) Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
 	$(COMPOSE) up --detach --wait
 
 down:  ## Stop everything and keep the data
