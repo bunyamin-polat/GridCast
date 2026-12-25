@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 
 from gridcast.config import load_config
-from gridcast.jobs import data, forecasting, training
+from gridcast.jobs import data, forecasting, retraining, training
 
 COMMANDS = {
     "data": data.run_data,
@@ -15,6 +15,7 @@ COMMANDS = {
     "forecast": forecasting.run_forecast,
     "backfill": forecasting.run_backfill,
     "compare": forecasting.run_comparison,
+    "retrain": retraining.run_retraining,
     "promote": training.run_promotion,
     "rollback": training.run_rollback,
 }

@@ -41,3 +41,13 @@ def check_behaviour(name: str, before: pd.Series, after: pd.Series) -> Check:
     """Demand must not fall when the weather gets more extreme."""
     change = after.mean() / before.mean() - 1
     return Check(name=name, passed=bool(change >= 0), detail=f"average forecast {change:+.1%}")
+
+
+def check_against_champion(scores: pd.DataFrame, challenger: str, champion: str) -> Check:
+    """The new model must not be worse than the model in use, on the same hours."""
+    mae = scores[scores["slice"] == "all"].set_index("model")["mae"]
+    return Check(
+        name="not worse than the model in use",
+        passed=bool(mae[challenger] <= mae[champion]),
+        detail=f"MAE {mae[challenger]:,.0f}, model in use {mae[champion]:,.0f}",
+    )

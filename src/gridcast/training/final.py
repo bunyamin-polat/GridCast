@@ -49,7 +49,7 @@ def train_and_test(config: Config) -> FinalResult:
     )
     checks = [
         *check_against_naive(scores, name, config.gate.min_improvement),
-        *_check_weather_response(models[name], config),
+        *check_weather_response(models[name], config),
     ]
     return FinalResult(models[name], test, forecasts, scores, checks)
 
@@ -63,10 +63,10 @@ def train_for_use(config: Config) -> tuple[Model, list[Check]]:
     name = config.models.final
     dataset = load_dataset(config, config.split.train.start, config.split.test.end)
     model = make_model(name, config.models.parameters[name], config.models.seed)
-    return fit(model, dataset), _check_weather_response(model, config)
+    return fit(model, dataset), check_weather_response(model, config)
 
 
-def _check_weather_response(model: Model, config: Config) -> list[Check]:
+def check_weather_response(model: Model, config: Config) -> list[Check]:
     """Ask "what if" on the validation period: hot hours get hotter, cold hours get colder."""
     period, change = config.split.validation, config.gate.temperature_change_c
     normal = load_dataset(config, period.start, period.end)

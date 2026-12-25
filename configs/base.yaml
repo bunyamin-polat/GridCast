@@ -98,6 +98,13 @@ gate:
   # Hot hours made this much hotter, or cold hours colder, must not lower the forecast.
   temperature_change_c: 5
 
+retraining:
+  # A new model is compared with the one in use on this many of the newest days. The first week
+  # only gives the new model fresh training data, the other weeks are scored.
+  window_days: 28
+  # Warn when the recent error is this much higher than in the test of the model in use.
+  alert_ratio: 1.3
+
 forecast:
   # Days of demand to load before the forecast day. The longest look back is three weeks.
   history_days: 23

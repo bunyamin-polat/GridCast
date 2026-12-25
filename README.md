@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. Next: retraining when new data arrives.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. With 28 new days, a new model can compete with the one in use. Next: running all of this on a schedule.
 
 ## Data
 
@@ -28,6 +28,7 @@ make promote # put the model that passed the gate in use
 make forecast # forecast tomorrow and store it in Postgres
 make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
+make retrain  # check the model on new data and let a new one compete
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
@@ -70,6 +71,10 @@ There is always a forecast for tomorrow:
 | Yesterday's demand is late | The hours are filled with the day before |
 | MLflow is down | The last saved copy of the model is used |
 | No weather, no model, or an impossible result | The forecast is "same hour last week", marked as `fallback` |
+
+## New data, new model?
+
+`make retrain` checks the model in use on the newest days. Once there are 28 of them, a new model competes with it week by week. Neither model has seen the week it forecasts. If the new model passes the quality gate and is at least as good, a person decides whether to use it.
 
 ## Decisions
 
