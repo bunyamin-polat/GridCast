@@ -42,6 +42,18 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest tests/integration
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make check-web
+
   image:
     # On main, cd.yml does the same and then publishes the image.
     if: github.event_name == 'pull_request'
