@@ -21,3 +21,9 @@ def hours_in_days(first: date, last: date, timezone: ZoneInfo) -> pd.DatetimeInd
         name="time",
     )
     return hours.as_unit("us")
+
+
+def forecast_time(day: date, timezone: ZoneInfo) -> pd.Timestamp:
+    """Return when the forecast for a local day is made: 10:00 on the day before."""
+    made_at = datetime.combine(day - timedelta(days=1), time(10), tzinfo=timezone)
+    return pd.Timestamp(made_at).tz_convert("UTC")

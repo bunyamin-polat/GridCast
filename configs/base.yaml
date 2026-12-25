@@ -25,6 +25,23 @@ weather:
   period: {start: 2024-02-01, end: 2026-11-30}
   max_missing_share: 0.005
 
+features:
+  # Hours back from the forecast hour. Anything below 48 is not known in time and is rejected.
+  demand_lags: [48, 72, 168, 336]
+  # Average demand over this many hours, ending 48 hours before the forecast hour.
+  demand_windows: [24, 168]
+  # Demand is lowest between these temperatures (see notebooks/01_eda.ipynb).
+  heating_below_c: 12
+  cooling_above_c: 17
+  # Only holidays that clearly lowered demand in 2024 and 2025.
+  holidays:
+    - New Year's Day
+    - Memorial Day
+    - Independence Day
+    - Labor Day
+    - Thanksgiving Day
+    - Christmas Day
+
 paths:
   raw: data/raw
   interim: data/interim

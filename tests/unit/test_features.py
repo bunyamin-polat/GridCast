@@ -1,0 +1,171 @@
+from datetime import date
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pytest
+from pydantic import ValidationError
+
+from gridcast.core.calendar import forecast_time, hours_in_days
+from gridcast.core.features import FeatureSettings, build_features
+from gridcast.core.quality import DataQualityError
+
+NEW_YORK = ZoneInfo("America/New_York")
+SETTINGS = FeatureSettings(
+    demand_lags=(48, 168),
+    demand_windows=(24,),
+    heating_below_c=12,
+    cooling_above_c=17,
+    holidays=("Christmas Day",),
+)
+NORMAL_DAY = date(2025, 6, 11)
+CLOCKS_FORWARD = date(2025, 3, 9)
+CLOCKS_BACK = date(2025, 11, 2)
+
+
+def make_tables(day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Demand and weather from two weeks before the day until two days after it."""
+    middle = pd.Timestamp(day, tz="UTC")
+    time = pd.date_range(
+        middle - pd.Timedelta(days=14), middle + pd.Timedelta(days=2), freq="h", unit="us"
+    )
+    # Every hour has its own value, so reading the wrong hour is always visible.
+    demand = pd.DataFrame({"time": time, "demand_mwh": np.arange(len(time), dtype=float)})
+    weather = pd.DataFrame(
+        {
+            "time": time,
+            "temperature_c": 20.0,
+            "dew_point_c": 10.0,
+            "wind_speed_kmh": 5.0,
+            "cloud_cover_pct": 50.0,
+        }
+    )
+    return demand, weather
+
+
+def build(
+    day: date, demand: pd.DataFrame, weather: pd.DataFrame, settings: FeatureSettings = SETTINGS
+) -> pd.DataFrame:
+    return build_features(demand, weather, hours_in_days(day, day, NEW_YORK), NEW_YORK, settings)
+
+
+def change_unknown_demand(demand: pd.DataFrame, day: date) -> pd.DataFrame:
+    """Replace all demand that is not published yet when the forecast for the day is made."""
+    published = demand["time"] + pd.Timedelta(hours=2)  # the hour itself, plus one hour of delay
+    unknown = published > forecast_time(day, NEW_YORK)
+    assert unknown.any()
+    return demand.assign(demand_mwh=demand["demand_mwh"].mask(unknown, -1e9))
+
+
+DAYS = pytest.mark.parametrize(
+    "day",
+    [
+        NORMAL_DAY,
+        CLOCKS_FORWARD,
+        CLOCKS_BACK,
+        date(2025, 3, 10),  # the forecast is made on the day the clocks change
+        date(2025, 11, 3),
+    ],
+    ids=str,
+)
+
+
+@DAYS
+def test_leakage_demand_after_the_forecast_time_changes_nothing(day: date) -> None:
+    demand, weather = make_tables(day)
+
+    expected = build(day, demand, weather)
+    actual = build(day, change_unknown_demand(demand, day), weather)
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_leakage_check_notices_a_24_hour_lag(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Break the 48-hour rule on purpose, to prove that the test above can fail.
+    monkeypatch.setattr("gridcast.core.features.SAFE_LAG_HOURS", 24)
+    leaking = SETTINGS.model_copy(update={"demand_lags": (24,)})
+    demand, weather = make_tables(NORMAL_DAY)
+
+    expected = build(NORMAL_DAY, demand, weather, leaking)
+    actual = build(NORMAL_DAY, change_unknown_demand(demand, NORMAL_DAY), weather, leaking)
+
+    assert not actual["demand_lag_24h"].equals(expected["demand_lag_24h"])
+
+
+@DAYS
+def test_leakage_weather_was_forecast_before_the_forecast_time(day: date) -> None:
+    made = hours_in_days(day, day, NEW_YORK) - pd.Timedelta(hours=48)
+
+    assert made.max() < forecast_time(day, NEW_YORK)
+
+
+def test_lag_below_48_hours_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="24 hours ago is not known yet"):
+        FeatureSettings(**(SETTINGS.model_dump() | {"demand_lags": (24, 48)}))
+
+
+def test_lag_and_window_read_the_right_hours() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    value = demand.set_index("time")["demand_mwh"]
+
+    row = build(NORMAL_DAY, demand, weather).iloc[0]
+
+    assert row["demand_lag_48h"] == value[row["time"] - pd.Timedelta(hours=48)]
+    assert row["demand_lag_168h"] == value[row["time"] - pd.Timedelta(hours=168)]
+    # The 24 hours from 71 to 48 hours back. Values rise by one, so the average is the middle.
+    assert row["demand_mean_24h"] == row["demand_lag_48h"] - 11.5
+
+
+@pytest.mark.parametrize(
+    ("day", "expected"), [(CLOCKS_FORWARD, 23), (NORMAL_DAY, 24), (CLOCKS_BACK, 25)], ids=str
+)
+def test_dst_days_give_one_row_per_hour_and_use_local_time(day: date, expected: int) -> None:
+    features = build(day, *make_tables(day))
+
+    assert len(features) == expected
+    assert features["hour"].iloc[[0, -1]].tolist() == [0, 23]
+    assert features["day_of_week"].unique().tolist() == [day.weekday()]
+
+
+def test_only_chosen_holidays_are_flagged() -> None:
+    christmas, veterans_day = date(2025, 12, 25), date(2025, 11, 11)
+
+    assert build(christmas, *make_tables(christmas))["is_holiday"].eq(1).all()
+    assert build(veterans_day, *make_tables(veterans_day))["is_holiday"].eq(0).all()
+
+
+def test_misspelled_holiday_is_rejected() -> None:
+    settings = SETTINGS.model_copy(update={"holidays": ("Xmas",)})
+
+    with pytest.raises(ValueError, match="unknown holidays: \\['Xmas'\\]"):
+        build(NORMAL_DAY, *make_tables(NORMAL_DAY), settings)
+
+
+@pytest.mark.parametrize(
+    ("temperature", "heating", "cooling"), [(2, 10, 0), (15, 0, 0), (27, 0, 10)]
+)
+def test_heating_and_cooling_degrees(temperature: float, heating: float, cooling: float) -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+
+    features = build(NORMAL_DAY, demand, weather.assign(temperature_c=float(temperature)))
+
+    assert features["heating_degrees"].eq(heating).all()
+    assert features["cooling_degrees"].eq(cooling).all()
+
+
+def test_missing_demand_value_gives_a_missing_lag() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    first = hours_in_days(NORMAL_DAY, NORMAL_DAY, NEW_YORK)[0]
+    demand.loc[demand["time"] == first - pd.Timedelta(hours=48), "demand_mwh"] = np.nan
+
+    features = build(NORMAL_DAY, demand, weather)
+
+    assert features["demand_lag_48h"].isna().tolist() == [True] + [False] * 23
+    assert features["demand_mean_24h"].notna().all()
+
+
+def test_missing_history_is_an_error() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+
+    with pytest.raises(DataQualityError, match="hours have no row"):
+        build(NORMAL_DAY, demand.iloc[24 * 10 :], weather)
