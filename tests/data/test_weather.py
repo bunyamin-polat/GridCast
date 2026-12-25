@@ -14,6 +14,7 @@ def make_raw(**columns: list[float | None]) -> pd.DataFrame:
         "dew_point_c": [0, 0, 0, 0],
         "wind_speed_kmh": [5, 5, 5, 5],
         "cloud_cover_pct": [50, 50, 50, 50],
+        "radiation_wm2": [0, 0, 100, 200],
     }
     return pd.DataFrame({"time": HOURS, **(values | columns)}).astype(dict.fromkeys(values, float))
 
@@ -26,7 +27,12 @@ def test_rounding_errors_in_cloud_cover_are_corrected() -> None:
 
 @pytest.mark.parametrize(
     ("column", "bad"),
-    [("temperature_c", 86), ("wind_speed_kmh", -5), ("cloud_cover_pct", 150)],
+    [
+        ("temperature_c", 86),
+        ("wind_speed_kmh", -5),
+        ("cloud_cover_pct", 150),
+        ("radiation_wm2", 2000),
+    ],
 )
 def test_impossible_weather_is_rejected(column: str, bad: float) -> None:
     with pytest.raises(SchemaError, match=column):
@@ -45,7 +51,9 @@ def test_gap_in_the_older_forecasts_is_allowed_and_stays_missing() -> None:
 
 
 def test_other_points_are_checked_too() -> None:
-    raw = make_raw().assign(temperature_c_buffalo=[-10.0, 0, 0, 0], dew_point_c_buffalo=-12.0)
+    raw = make_raw().assign(
+        temperature_c_buffalo=[-10.0, 0, 0, 0], dew_point_c_buffalo=-12.0, radiation_wm2_buffalo=0.0
+    )
 
     assert "temperature_c_buffalo" in clean_weather(raw, HOURS, HOURS[0], 0, ["buffalo"])
     with pytest.raises(SchemaErrors, match="temperature_c_buffalo"):

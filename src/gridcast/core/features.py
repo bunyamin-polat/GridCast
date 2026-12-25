@@ -25,6 +25,7 @@ TEMPERATURE_WINDOW_HOURS = 24
 # Columns for other points start in the same way, such as temperature_c_buffalo.
 TEMPERATURE = "temperature_c"
 AVERAGE_TEMPERATURE = "temperature_mean_24h"
+RADIATION = "radiation_wm2"
 
 
 class FeatureSettings(BaseModel):
@@ -149,6 +150,10 @@ def _weather_features(
         hours.min() - pd.Timedelta(hours=TEMPERATURE_WINDOW_HOURS - 1), hours.max(), freq="h"
     )
     weather = select_hours(weather, with_history).set_index("time")
+    # On a sunny day, solar panels on roofs cover part of the use, so the grid sees less of it.
+    # The panels are spread over the region, so one average for all points is enough.
+    sunlight = weather.filter(like=RADIATION)
+    weather = weather.drop(columns=sunlight.columns).assign(radiation_mean=sunlight.mean(axis=1))
     # Buildings heat up and cool down slowly, so the hours before matter too.
     temperature = weather.filter(like=TEMPERATURE)
     average = temperature.rolling(

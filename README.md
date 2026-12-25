@@ -87,7 +87,9 @@ The grid operator's own forecast is better: its error is 460 MWh. It is publishe
 
 See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by month and for what the model looks at.
 
-**Newer version:** the model now uses the weather of all 11 zones of the state's grid, not only New York City. On the 2025 validation period this lowered the error from 615 to 541 MWh, mostly in summer. On 2-23 December 2026, days that no model had seen, the old and the new version were equal (397 and 394 MWh). The table above is from the first version, because the final test is only used once.
+**Newer version:** the model now uses the weather of all 11 zones of the state's grid, not only New York City. On the 2025 validation period this lowered the error from 615 to 541 MWh, mostly in summer. On 2-23 December 2026, days that no model had seen, the old and the new version were equal (397 and 394 MWh).
+
+It also knows how much sunlight is expected, because solar panels on roofs lower the demand on sunny days. This lowered the error on the 2025 validation period again, from 541 to 510 MWh ([decision 11](docs/adr/0011-sunlight-for-solar-panels.md)). The table above is from the first version, because the final test is only used once.
 
 ### Zurich
 
