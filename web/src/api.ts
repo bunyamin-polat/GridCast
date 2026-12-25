@@ -7,6 +7,8 @@ export type Hour = { time: string; forecast_mwh: number; temperature_c: number |
 export type Forecast = {
   date: string
   source: 'model' | 'fallback'
+  model_version: string
+  issued_at: string
   hours: Hour[]
 }
 

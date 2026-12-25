@@ -15,6 +15,8 @@ const hours = (base: number) =>
     temperature_c: 5,
   }))
 
+const MADE = { model_version: '1', issued_at: '2026-12-25T10:00:00+01:00' }
+
 const PERFORMANCE = {
   recent_average_mwh: 250,
   first_day: '2026-12-08',
@@ -45,7 +47,7 @@ beforeEach(() => {
       return { body: { average_change_mwh: effect, hours: changed } }
     }
     const base = address.includes('new_york') ? 16_000 : 200
-    return { body: { date: '2026-12-26', source: 'model', hours: hours(base) } }
+    return { body: { date: '2026-12-26', source: 'model', ...MADE, hours: hours(base) } }
   }
   vi.stubGlobal('fetch', async (address: string, options?: RequestInit) => {
     asked.push(address)
@@ -68,6 +70,7 @@ test('says when most electricity is used, and starts with Zurich', async () => {
   )
   expect(screen.getByText('Tomorrow, Saturday 26 December')).toBeTruthy()
   expect(screen.getByText('300 MWh')).toBeTruthy()
+  expect(screen.getByText('Model 1, made 25 December at 10:00')).toBeTruthy()
   expect(screen.getByText(/quiet: about 18% less/)).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Lately, the forecast was off by 2.4% on average' })).toBeTruthy()
   expect(screen.getByText(/50% smaller than with a simple rule: take the value from the same hour two weeks ago/)).toBeTruthy()
@@ -122,11 +125,12 @@ test('a fallback is explained, and there is no what-if without the model', async
   const normal = answer
   answer = (address, body) =>
     address.startsWith('/forecast')
-      ? { body: { date: '2026-12-26', source: 'fallback', hours: hours(200).map((h) => ({ ...h, temperature_c: null })) } }
+      ? { body: { date: '2026-12-26', source: 'fallback', ...MADE, hours: hours(200).map((h) => ({ ...h, temperature_c: null })) } }
       : normal(address, body)
   render(<App />)
 
   expect(await screen.findByText(/The model could not run/)).toBeTruthy()
+  expect(screen.getByText(/^Simple forecast, made/)).toBeTruthy()
   expect(screen.queryByRole('slider')).toBeNull()
   expect(screen.queryByText('Weather forecast')).toBeNull()
 })
@@ -155,4 +159,24 @@ test('does not say it once all shown days are real daily forecasts', async () =>
   render(<App />)
   await screen.findByText('The last week with known data')
   expect(screen.queryByText(/calculated later/)).toBeNull()
+})
+
+test('the average day is only drawn when every hour of it is known', async () => {
+  const usual = answer
+  const week = hours(180).map(({ time, forecast_mwh }) => ({
+    time: time.replace('-26T', '-18T'),
+    forecast_mwh,
+    demand_mwh: forecast_mwh,
+  }))
+  answer = (address, body) =>
+    address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)
+  const { unmount } = render(<App />)
+  expect(await screen.findByText(/^Average day, 18 December/)).toBeTruthy()
+  expect(screen.getByText('+11% to average, 5 °C')).toBeTruthy()
+  unmount()
+
+  answer = usual
+  render(<App />)
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.queryByText(/^Average day/)).toBeNull()
 })
