@@ -98,6 +98,11 @@ gate:
   # Hot hours made this much hotter, or cold hours colder, must not lower the forecast.
   temperature_change_c: 5
 
+registry:
+  tracking_uri: http://localhost:5001
+  experiment: gridcast
+  model_name: gridcast
+
 paths:
   raw: data/raw
   interim: data/interim

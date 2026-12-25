@@ -1,5 +1,7 @@
 """Checks that every hourly table must pass."""
 
+import hashlib
+
 import pandas as pd
 
 
@@ -24,3 +26,12 @@ def check_missing(table: pd.DataFrame, max_share: float) -> None:
             raise DataQualityError(
                 f"{column} is missing in {share:.2%} of hours, the limit is {max_share:.2%}"
             )
+
+
+def fingerprint(*tables: pd.DataFrame) -> str:
+    """Return a short code that changes when any value in the tables changes."""
+    digest = hashlib.sha256()
+    for table in tables:
+        digest.update(",".join(table.columns).encode())
+        digest.update(pd.util.hash_pandas_object(table, index=False).to_numpy().tobytes())
+    return digest.hexdigest()[:16]

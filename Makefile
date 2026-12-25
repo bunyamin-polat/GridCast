@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -32,3 +32,20 @@ tune:  ## Search for better model settings (about 3 minutes)
 
 train:  ## Train the final model, test it and run the quality gate
 	uv run python -m gridcast.cli train
+
+COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
+
+.env:
+	cp .env.example .env
+
+up: .env  ## Start Postgres and MLflow (http://localhost:5001)
+	$(COMPOSE) up --detach --wait
+
+down:  ## Stop the services and keep their data
+	$(COMPOSE) down
+
+promote:  ## Put the model that passed the gate in use
+	uv run python -m gridcast.cli promote
+
+rollback:  ## Go back to the model that was in use before
+	uv run python -m gridcast.cli rollback
