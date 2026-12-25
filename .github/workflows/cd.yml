@@ -1,0 +1,39 @@
+name: CD
+
+# After every merge: build the image, test it, and publish exactly the image that was tested.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  # One at a time, so an older image never replaces a newer one as "latest".
+  group: publish-image
+
+env:
+  IMAGE: ghcr.io/bunyamin-polat/gridcast
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cp .env.example .env
+      - run: make start
+      - run: make smoke-test
+      - if: failure()
+        run: docker compose -p gridcast logs --tail 50
+      - name: Publish the tested image
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag gridcast:local "$IMAGE:$tag"
+            docker push --quiet "$IMAGE:$tag"
+          done
+          echo "Published \`$IMAGE:$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop load-test test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop load-test smoke-test test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -83,3 +83,9 @@ stop:  ## Stop the API and the scheduled jobs, but not the services
 load-test:  ## Send 100 requests per second to the running API for one minute
 	uvx --python 3.12 locust@2.48.0 --locustfile tests/load/locustfile.py --headless \
 		--host http://localhost:8000 --users 55 --spawn-rate 55 --run-time 60s --only-summary
+
+smoke-test:  ## Check that the running API answers
+	curl --fail --silent --show-error http://localhost:8000/health
+	@# 200 with a stored forecast, 404 without one. Anything else is a problem.
+	@code=$$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8000/forecast); \
+		echo " /forecast: $$code"; test "$$code" = 200 -o "$$code" = 404

@@ -43,6 +43,8 @@ jobs:
       - run: uv run pytest tests/integration
 
   image:
+    # On main, cd.yml does the same and then publishes the image.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -50,10 +52,6 @@ jobs:
       - run: cp .env.example .env
       # Builds the image and starts everything. It fails when a service does not become healthy.
       - run: make start
-      - name: Check the running API
-        run: |
-          curl --fail --silent --show-error localhost:8000/health
-          # The database is new, so there is no forecast yet. That must be a clear 404.
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' localhost:8000/forecast)" = 404
+      - run: make smoke-test
       - if: failure()
         run: docker compose -p gridcast logs --tail 50
