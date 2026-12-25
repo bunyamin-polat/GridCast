@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from mlflow.exceptions import MlflowException
 
 from gridcast.adapters.registry import CHALLENGER, CHAMPION, Registry, RegistrySettings
 from gridcast.training.models import make_model
@@ -58,3 +59,25 @@ def test_promote_and_roll_back(registry: Registry, tmp_path: Path) -> None:
     expected = make_model("xgboost", {}, seed=1).fit(FEATURES, TARGET).predict(FEATURES)
     assert (loaded.version, loaded.tags["code"]) == (first, "abc")
     np.testing.assert_allclose(loaded.model.predict(FEATURES), expected)
+
+
+def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
+    registry: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "models"
+    with pytest.raises(MlflowException):
+        registry.load_champion(folder)  # no champion and no copy yet
+
+    record(registry, tmp_path, "xgboost")
+    registry.promote()
+    version, model = registry.load_champion(folder)
+
+    # A real address where nothing answers. Replacing single functions hid a bug here before.
+    monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
+    offline = Registry(
+        RegistrySettings(tracking_uri="http://localhost:1", experiment="test", model_name="test")
+    )
+    saved_version, saved_model = offline.load_champion(folder)
+
+    assert saved_version == version
+    np.testing.assert_array_equal(saved_model.predict(FEATURES), model.predict(FEATURES))

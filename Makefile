@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -18,6 +18,9 @@ format:  ## Fix code style and formatting
 
 test:  ## Run the fast tests
 	uv run pytest
+
+test-integration: up  ## Run the tests that need Postgres
+	uv run --env-file .env pytest tests/integration
 
 check: lint test  ## Run everything CI runs
 
@@ -49,3 +52,6 @@ promote:  ## Put the model that passed the gate in use
 
 rollback:  ## Go back to the model that was in use before
 	uv run python -m gridcast.cli rollback
+
+forecast:  ## Forecast tomorrow and store it in Postgres (needs `make up`)
+	uv run --env-file .env python -m gridcast.cli forecast

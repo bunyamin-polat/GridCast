@@ -104,10 +104,22 @@ class Gate(_Settings):
     temperature_change_c: float = Field(gt=0)
 
 
+class Forecast(_Settings):
+    history_days: int = Field(ge=22)
+    max_missing_hours: int = Field(ge=0)
+
+
+class Database(_Settings):
+    host: str
+    port: int
+    name: str
+
+
 class Paths(_Settings):
     raw: Path
     interim: Path
     reports: Path
+    models: Path
 
 
 class Config(_Settings):
@@ -122,6 +134,8 @@ class Config(_Settings):
     tuning: Tuning
     evaluation: Evaluation
     gate: Gate
+    forecast: Forecast
+    database: Database
     registry: RegistrySettings
     paths: Paths
 

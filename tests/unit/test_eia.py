@@ -1,3 +1,4 @@
+import gzip
 from datetime import date
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def test_download_saves_each_file(tmp_path: Path) -> None:
         paths = download_demand(client, tmp_path, date(2024, 1, 1), date(2024, 12, 31))
 
     assert [path.parent.name for path in paths] == ["2024_Jan_Jun", "2024_Jul_Dec"]
-    assert paths[0].read_text().endswith("EIA930_BALANCE_2024_Jan_Jun.csv")
+    assert gzip.decompress(paths[0].read_bytes()).endswith(b"EIA930_BALANCE_2024_Jan_Jun.csv")
 
 
 def test_failed_download_raises_and_saves_nothing(tmp_path: Path) -> None:
