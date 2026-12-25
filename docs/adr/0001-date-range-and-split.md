@@ -1,6 +1,6 @@
 # 1. Date range and split
 
-Status: accepted, 25 December 2026
+Status: accepted, 25 December 2026. The start of the training period was changed by [decision 3](0003-train-on-older-data.md).
 
 **Decision:** use target days from 1 February 2024 to 30 November 2026. Train on the first year, validate on February-December 2025, test on January-November 2026.
 
