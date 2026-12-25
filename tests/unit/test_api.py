@@ -1,0 +1,181 @@
+import datetime as dt
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from gridcast.adapters.registry import RegisteredModel
+from gridcast.config import load_config
+from gridcast.core.calendar import forecast_time, hours_in_days
+from gridcast.serving.app import create_app
+from gridcast.serving.current_model import CurrentModel
+
+CONFIG = load_config(Path(__file__).parents[2] / "configs" / "base.yaml")
+DAY = dt.date(2025, 11, 2)  # the clocks go back: 25 hours
+HOURS = hours_in_days(DAY, DAY, CONFIG.timezone)
+
+
+class FakeStore:
+    """Holds one day, the way the database would."""
+
+    def __init__(self, fallback_hours: int = 0) -> None:
+        self.fallback_hours = fallback_hours
+
+    def read_rows(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
+        return [
+            {
+                "time": time.to_pydatetime(),
+                "forecast_mwh": 15_000.04 + number,
+                "source": "fallback" if number < self.fallback_hours else "model",
+                "model_version": "3",
+                "issue_time": forecast_time(DAY, CONFIG.timezone).to_pydatetime(),
+            }
+            for number, time in enumerate(HOURS)
+            if start <= time < end
+        ]
+
+    def read_inputs(self, start: dt.datetime, end: dt.datetime) -> pd.DataFrame:
+        time = HOURS[(start <= HOURS) & (end > HOURS)]
+        return pd.DataFrame(
+            {
+                "time": time,
+                "temperature_c": 16.0,
+                "temperature_mean_24h": 16.0,
+                "heating_degrees": 0.0,
+                "cooling_degrees": 0.0,
+            }
+        )
+
+    def is_alive(self) -> bool:
+        return True
+
+
+class CoolingModel:
+    """1,000 MWh more for every degree above 17 °C. Like XGBoost, it insists on the order."""
+
+    feature_names_in_ = ("cooling_degrees", "temperature_c")
+
+    def predict(self, features: pd.DataFrame) -> np.ndarray:
+        assert tuple(features) == self.feature_names_in_
+        return 15_000 + 1_000 * features["cooling_degrees"].to_numpy()
+
+
+def make_client(store: FakeStore | Exception, model: Any = None) -> TestClient:  # noqa: ANN401
+    @contextmanager
+    def open_store() -> Iterator[FakeStore]:
+        if isinstance(store, Exception):
+            raise store
+        yield store
+
+    def load() -> RegisteredModel:
+        if model is None:
+            raise ConnectionError("MLflow is down")
+        return RegisteredModel("3", {}, model)
+
+    return TestClient(create_app(CONFIG, open_store, CurrentModel(load, refresh_seconds=60)))
+
+
+def test_forecast_has_every_hour_in_local_time() -> None:
+    answer = make_client(FakeStore()).get("/forecast", params={"date": "2025-11-02"}).json()
+
+    assert len(answer["hours"]) == 25
+    # 01:00 comes twice on this day. The offset shows which one is which.
+    assert answer["hours"][1]["time"] == "2025-11-02T01:00:00-04:00"
+    assert answer["hours"][2]["time"] == "2025-11-02T01:00:00-05:00"
+    assert answer["hours"][0]["forecast_mwh"] == 15_000.0
+    assert answer["issued_at"] == "2025-11-01T10:00:00-04:00"
+    assert (answer["source"], answer["model_version"]) == ("model", "3")
+
+
+def test_one_fallback_hour_is_enough_to_say_so() -> None:
+    client = make_client(FakeStore(fallback_hours=1))
+
+    assert client.get("/forecast", params={"date": "2025-11-02"}).json()["source"] == "fallback"
+
+
+def test_day_without_a_forecast_is_not_found() -> None:
+    client = make_client(FakeStore(), CoolingModel())
+
+    # Without a date it is tomorrow, and the store has nothing for that day.
+    assert client.get("/forecast").status_code == 404
+    scenario = {"date": "2030-01-01", "temperature_change_c": 5}
+    assert client.post("/scenario", json=scenario).status_code == 404
+
+
+def test_scenario_asks_the_model_again() -> None:
+    client = make_client(FakeStore(), CoolingModel())
+
+    answer = client.post("/scenario", json={"date": "2025-11-02", "temperature_change_c": 5}).json()
+
+    # From 16 to 21 °C is 4 degrees above 17 °C.
+    assert answer["average_change_mwh"] == 4_000
+    assert answer["hours"][0]["forecast_mwh"] == 15_000
+    assert answer["hours"][0]["scenario_mwh"] == 19_000
+
+
+def test_inputs_made_for_another_model_are_refused() -> None:
+    model = CoolingModel()
+    model.feature_names_in_ = ("cooling_degrees", "a_new_feature")
+    scenario = {"date": "2025-11-02", "temperature_change_c": 5}
+
+    assert make_client(FakeStore(), model).post("/scenario", json=scenario).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"date": "2025-11-02", "temperature_change_c": 40},
+        {"date": "2025-11-02", "temperature_change_c": 5, "wind": 3},
+        {"date": "tomorrow", "temperature_change_c": 5},
+    ],
+    ids=["too warm", "unknown field", "not a date"],
+)
+def test_bad_scenarios_are_rejected(body: dict[str, Any]) -> None:
+    assert make_client(FakeStore(), CoolingModel()).post("/scenario", json=body).status_code == 422
+
+
+def test_forecast_still_works_without_a_model() -> None:
+    client = make_client(FakeStore(), model=None)
+
+    assert client.get("/forecast", params={"date": "2025-11-02"}).status_code == 200
+    scenario = {"date": "2025-11-02", "temperature_change_c": 5}
+    assert client.post("/scenario", json=scenario).status_code == 503
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "database": True,
+        "model_version": None,
+    }
+
+
+def test_database_problem_is_a_clear_error() -> None:
+    client = make_client(psycopg.OperationalError("secret host name"), CoolingModel())
+
+    answer = client.get("/forecast", params={"date": "2025-11-02"})
+
+    assert answer.status_code == 503
+    assert answer.json() == {"detail": "the database is not available"}
+    assert client.get("/health").status_code == 503
+
+
+def test_new_model_is_used_after_the_refresh_time() -> None:
+    now = [0.0]
+    versions = iter(["1", "2"])
+
+    def load() -> RegisteredModel:
+        # After version 2, loading fails: MLflow is down.
+        return RegisteredModel(next(versions), {}, None)
+
+    model = CurrentModel(load, refresh_seconds=60, clock=lambda: now[0])
+
+    seen = []
+    for moment in (0, 59, 61, 200):
+        now[0] = moment
+        seen.append(model.get().version)
+
+    assert seen == ["1", "1", "2", "2"]

@@ -126,6 +126,13 @@ class Database(_Settings):
     name: str
 
 
+class Serving(_Settings):
+    min_connections: int = Field(ge=1)
+    max_connections: int = Field(ge=1)
+    wait_seconds: float = Field(gt=0)
+    model_refresh_seconds: float = Field(ge=0)
+
+
 class Paths(_Settings):
     raw: Path
     interim: Path
@@ -149,6 +156,7 @@ class Config(_Settings):
     forecast: Forecast
     schedule: Schedule
     database: Database
+    serving: Serving
     registry: RegistrySettings
     paths: Paths
 
