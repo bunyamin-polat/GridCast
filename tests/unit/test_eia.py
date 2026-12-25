@@ -5,9 +5,12 @@ import httpx
 import pandas as pd
 import pytest
 
-from gridcast.adapters.eia import download_demand, half_years, read_demand
+from gridcast.adapters.eia import download_demand, half_years, read_demand, read_operator_forecast
 
-HEADER = '"Balancing Authority","Data Date","UTC Time at End of Hour","Demand (MW)"\n'
+HEADER = (
+    '"Balancing Authority","Data Date","UTC Time at End of Hour",'
+    '"Demand (MW)","Demand Forecast (MW)"\n'
+)
 
 
 def write_csv(path: Path, *rows: str) -> Path:
@@ -17,7 +20,7 @@ def write_csv(path: Path, *rows: str) -> Path:
 
 def test_end_of_hour_becomes_start_of_hour(tmp_path: Path) -> None:
     # 01:00 in New York on 1 January is the hour from 00:00 to 01:00.
-    path = write_csv(tmp_path / "a.csv", "NYIS,01/01/2024,01/01/2024 6:00:00 AM,15193")
+    path = write_csv(tmp_path / "a.csv", "NYIS,01/01/2024,01/01/2024 6:00:00 AM,15193,15000")
 
     demand = read_demand([path], "NYIS")
 
@@ -28,16 +31,16 @@ def test_end_of_hour_becomes_start_of_hour(tmp_path: Path) -> None:
 def test_reads_one_region_from_all_files(tmp_path: Path) -> None:
     first = write_csv(
         tmp_path / "a.csv",
-        "NYIS,06/30/2024,07/01/2024 4:00:00 AM,100",
-        "PJM,06/30/2024,07/01/2024 4:00:00 AM,999",
+        "NYIS,06/30/2024,07/01/2024 4:00:00 AM,100,",
+        "PJM,06/30/2024,07/01/2024 4:00:00 AM,999,",
     )
-    second = write_csv(tmp_path / "b.csv", 'NYIS,07/01/2024,07/01/2024 5:00:00 AM,"1,200"')
+    second = write_csv(tmp_path / "b.csv", 'NYIS,07/01/2024,07/01/2024 5:00:00 AM,"1,200",')
 
     assert read_demand([first, second], "NYIS")["demand_mwh"].tolist() == [100.0, 1200.0]
 
 
 def test_unpublished_hour_is_missing_not_zero(tmp_path: Path) -> None:
-    path = write_csv(tmp_path / "a.csv", "NYIS,12/24/2026,12/25/2026 2:00:00 AM,")
+    path = write_csv(tmp_path / "a.csv", "NYIS,12/24/2026,12/25/2026 2:00:00 AM,,")
 
     assert read_demand([path], "NYIS")["demand_mwh"].isna().all()
 
@@ -67,3 +70,9 @@ def test_failed_download_raises_and_saves_nothing(tmp_path: Path) -> None:
         download_demand(client, tmp_path, date(2024, 1, 1), date(2024, 1, 2))
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_operator_forecast_is_read_from_its_own_column(tmp_path: Path) -> None:
+    path = write_csv(tmp_path / "a.csv", "NYIS,01/01/2024,01/01/2024 6:00:00 AM,15193,15000")
+
+    assert read_operator_forecast([path], "NYIS")["operator_mwh"].tolist() == [15000.0]

@@ -54,6 +54,7 @@ backtest:
 
 models:
   seed: 42
+  final: xgboost
   # Found with "make tune" on the validation period.
   parameters:
     ridge: {alpha: 100}
@@ -90,6 +91,12 @@ evaluation:
   peak_hours: [16, 17, 18, 19, 20]
   # The hottest and coldest 5% of days are checked on their own.
   extreme_share: 0.05
+
+gate:
+  # The model's MAE must be at least this much lower than the naive forecast.
+  min_improvement: 0.10
+  # Hot hours made this much hotter, or cold hours colder, must not lower the forecast.
+  temperature_change_c: 5
 
 paths:
   raw: data/raw

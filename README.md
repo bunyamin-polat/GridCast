@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. Three models are trained and compared. The final test comes next.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Next: running it every day.
 
 ## Data
 
@@ -22,6 +22,7 @@ make setup   # install Python packages and git hooks
 make data    # download demand and weather data and check them (about 530 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
+make train   # train the final model, test it and run the quality gate
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
@@ -30,18 +31,26 @@ make help    # list all commands
 
 Demand is lowest at mild temperatures and rises when it is hot or cold. It also follows the hour, the day of the week and a few big holidays. See [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) for the charts.
 
-## Results so far
+## Results
 
-Average error (MAE) on February-December 2025. Average demand in this period is about 17,000 MWh per hour.
+Average error (MAE) in MWh. Average demand is about 17,000 MWh per hour.
 
-| Model | MAE (MWh) | Compared with last week |
-|---|---|---|
-| Same hour last week | 1,556 | |
-| Ridge | 872 | -44% |
-| Random Forest | 746 | -52% |
-| **XGBoost** | **615** | **-60%** |
+| Hours | Same hour last week | GridCast | Change |
+|---|---|---|---|
+| **All** | 1,670 | **688** | **-59%** |
+| Peak hours (16:00-20:00) | 1,854 | 736 | -60% |
+| Weekends | 1,457 | 689 | -53% |
+| Holidays (5 days) | 3,278 | 713 | -78% |
+| Hottest days (17 days) | 3,645 | 1,292 | -65% |
+| Coldest days (17 days) | 1,640 | 972 | -41% |
 
-These numbers were used to choose the model, so they are a little too good. The final test on 2026 will show the real error.
+This is the final test on January-November 2026. The model was chosen on 2025 data, before the test period was used.
+
+The grid operator's own forecast is better: its error is 460 MWh. It is published later, so it can use newer information.
+
+See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by month and for what the model looks at.
+
+**Known limits:** the model depends on the weather forecast, and it would probably forecast too little in a record heat wave.
 
 ## No peeking at the future
 
