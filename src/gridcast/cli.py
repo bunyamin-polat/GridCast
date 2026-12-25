@@ -15,6 +15,7 @@ COMMANDS = {
     "backfill": forecasting.run_backfill,
     "compare": forecasting.run_comparison,
     "retrain": retraining.run_retraining,
+    "challenge": retraining.run_setup_challenge,
     "promote": training.run_promotion,
     "rollback": training.run_rollback,
 }

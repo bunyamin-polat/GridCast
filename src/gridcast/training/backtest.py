@@ -58,8 +58,17 @@ def fit(model: Model, dataset: pd.DataFrame) -> Model:
 
 def predict(model: Model, dataset: pd.DataFrame) -> pd.Series:
     """Forecast every hour in the dataset."""
-    values = model.predict(dataset[feature_columns(dataset)])
+    values = model.predict(select_inputs(model, dataset))
     return pd.Series(values, index=dataset.index, dtype=float)
+
+
+def select_inputs(model: Model, features: pd.DataFrame) -> pd.DataFrame:
+    """Return the features this model was trained with, in its own order.
+
+    The model in use can be older than the code and know fewer features.
+    """
+    names = getattr(model, "feature_names_in_", None)
+    return features[feature_columns(features) if names is None else list(names)]
 
 
 def run_backtest(

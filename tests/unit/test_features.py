@@ -183,9 +183,24 @@ def test_missing_history_is_an_error() -> None:
 
 def test_changing_the_features_equals_changing_the_weather() -> None:
     demand, weather = make_tables(NORMAL_DAY)
-    warmer = weather.assign(temperature_c=weather["temperature_c"] + 5)
+    weather["temperature_c_buffalo"] = np.arange(len(weather), dtype=float)
+    warmer = weather.assign(
+        temperature_c=weather["temperature_c"] + 5,
+        temperature_c_buffalo=weather["temperature_c_buffalo"] + 5,
+    )
 
     expected = build(NORMAL_DAY, demand, warmer)
     actual = change_temperature(build(NORMAL_DAY, demand, weather), 5, SETTINGS)
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_every_point_gets_its_own_average_temperature() -> None:
+    demand, weather = make_tables(NORMAL_DAY)
+    weather["temperature_c_buffalo"] = np.arange(len(weather), dtype=float)
+
+    features = build(NORMAL_DAY, demand, weather)
+
+    difference = features["temperature_c_buffalo"] - features["temperature_mean_24h_buffalo"]
+    assert difference.eq(11.5).all()
+    assert features["temperature_mean_24h"].eq(20).all()

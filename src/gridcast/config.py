@@ -70,9 +70,15 @@ class Demand(_Settings):
     max_missing_share: float = Field(ge=0, le=1)
 
 
-class Weather(_Settings):
+class Point(_Settings):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class Weather(Point):
+    """The main point of a region, and more points for a region with different climates."""
+
+    other_points: dict[str, Point] = {}
     model: str
     period: Period
     complete_from: date

@@ -1,5 +1,7 @@
 """The shape every table must have."""
 
+from collections.abc import Iterable
+
 import pandas as pd
 import pandera.pandas as pa
 
@@ -14,14 +16,27 @@ DEMAND = pa.DataFrameSchema(
     strict=True,
 )
 
-# One row per hour. Each value was forecast 48 hours before `time`.
-WEATHER = pa.DataFrameSchema(
-    {
-        "time": pa.Column(UTC_TIME, unique=True),
-        "temperature_c": pa.Column(float, pa.Check.in_range(-40, 50), nullable=True),
-        "dew_point_c": pa.Column(float, pa.Check.in_range(-50, 35), nullable=True),
-        "wind_speed_kmh": pa.Column(float, pa.Check.in_range(0, 250), nullable=True),
-        "cloud_cover_pct": pa.Column(float, pa.Check.in_range(0, 100), nullable=True),
-    },
-    strict=True,
-)
+# What is possible for each kind of weather value.
+WEATHER_LIMITS = {
+    "temperature_c": (-50, 50),
+    "dew_point_c": (-60, 35),
+    "wind_speed_kmh": (0, 250),
+    "cloud_cover_pct": (0, 100),
+}
+
+
+def weather_schema(other_points: Iterable[str]) -> pa.DataFrameSchema:
+    """One row per hour. Each value was forecast 48 hours before `time`.
+
+    The main point has all columns. Another point, such as buffalo, has temperature_c_buffalo and
+    dew_point_c_buffalo.
+    """
+    limits = dict(WEATHER_LIMITS)
+    for point in other_points:
+        for kind in ("temperature_c", "dew_point_c"):
+            limits[f"{kind}_{point}"] = WEATHER_LIMITS[kind]
+    columns = {
+        name: pa.Column(float, pa.Check.in_range(*allowed), nullable=True)
+        for name, allowed in limits.items()
+    }
+    return pa.DataFrameSchema({"time": pa.Column(UTC_TIME, unique=True), **columns}, strict=True)

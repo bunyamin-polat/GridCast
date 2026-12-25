@@ -39,6 +39,7 @@ make forecast # forecast tomorrow and store it in Postgres
 make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
+make challenge # compare changed features or settings with the model in use
 make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000
 make start    # run everything in Docker: services, API and scheduled jobs
@@ -69,6 +70,8 @@ This is the final test on January-November 2026. The model was chosen on 2025 da
 The grid operator's own forecast is better: its error is 460 MWh. It is published later, so it can use newer information.
 
 See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by month and for what the model looks at.
+
+**Newer version:** the model now uses the weather of all 11 zones of the state's grid, not only New York City. On the 2025 validation period this lowered the error from 615 to 541 MWh, mostly in summer. On 2-23 December 2026, days that no model had seen, the old and the new version were equal (397 and 394 MWh). The table above is from the first version, because the final test is only used once.
 
 **Known limits:** the model depends on the weather forecast, and it would probably forecast too little in a record heat wave.
 

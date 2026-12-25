@@ -6,7 +6,7 @@ import pandas as pd
 
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
-from gridcast.core.features import build_features
+from gridcast.core.features import TEMPERATURE, build_features
 
 
 def load_dataset(
@@ -17,7 +17,7 @@ def load_dataset(
     `temperature_change` makes the whole weather forecast warmer or colder, to ask "what if".
     """
     demand, weather = load_tables(config)
-    weather["temperature_c"] += temperature_change
+    weather[[name for name in weather if name.startswith(TEMPERATURE)]] += temperature_change
     return make_dataset(config, demand, weather, first, last)
 
 

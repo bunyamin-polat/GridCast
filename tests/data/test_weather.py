@@ -1,6 +1,6 @@
 import pandas as pd
 import pytest
-from pandera.errors import SchemaError
+from pandera.errors import SchemaError, SchemaErrors
 
 from gridcast.core.quality import DataQualityError
 from gridcast.core.weather import clean_weather
@@ -42,3 +42,13 @@ def test_gap_in_the_older_forecasts_is_allowed_and_stays_missing() -> None:
     weather = clean_weather(make_raw(dew_point_c=[None, 0, 0, 0]), HOURS, HOURS[1], 0)
 
     assert weather["dew_point_c"].isna().tolist() == [True, False, False, False]
+
+
+def test_other_points_are_checked_too() -> None:
+    raw = make_raw().assign(temperature_c_buffalo=[-10.0, 0, 0, 0], dew_point_c_buffalo=-12.0)
+
+    assert "temperature_c_buffalo" in clean_weather(raw, HOURS, HOURS[0], 0, ["buffalo"])
+    with pytest.raises(SchemaErrors, match="temperature_c_buffalo"):
+        clean_weather(raw, HOURS, HOURS[0], 0)  # columns that nobody asked for
+    with pytest.raises(SchemaError, match="temperature_c_buffalo"):
+        clean_weather(raw.replace(-10.0, 86.0), HOURS, HOURS[0], 0, ["buffalo"])

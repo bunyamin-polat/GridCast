@@ -1,6 +1,7 @@
 """Downloads and reads past weather forecasts from Open-Meteo."""
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -22,6 +23,8 @@ COLUMNS = {
     f"wind_speed_10m_{LEAD_TIME} (km/h)": "wind_speed_kmh",
     f"cloud_cover_{LEAD_TIME} (%)": "cloud_cover_pct",
 }
+# What we load for the other points of a region. More would add little and slow down training.
+FEWER_COLUMNS = {key: name for key, name in COLUMNS.items() if name.endswith("_c")}
 # The file starts with three lines about the location: names, values and an empty line.
 LOCATION_LINES = 3
 
@@ -34,6 +37,7 @@ def download_weather(
     model: str,
     first: date,
     last: date,
+    columns: Mapping[str, str] = COLUMNS,
 ) -> Path:
     """Download the forecasts for the given UTC days and return the newest version."""
     response = client.get(
@@ -42,7 +46,7 @@ def download_weather(
             "latitude": latitude,
             "longitude": longitude,
             "models": model,
-            "hourly": ",".join(name.split(" ")[0] for name in COLUMNS),
+            "hourly": ",".join(name.split(" ")[0] for name in columns),
             "start_date": first.isoformat(),
             "end_date": last.isoformat(),
             "timezone": "UTC",
@@ -52,15 +56,15 @@ def download_weather(
     )
     response.raise_for_status()
     path = save_version(response.content, folder, ".csv", datetime.now(UTC))
-    logger.info("weather: %s", path.name)
+    logger.info("weather %s: %s", folder.name, path.name)
     return path
 
 
-def read_weather(path: Path) -> pd.DataFrame:
+def read_weather(path: Path, columns: Mapping[str, str] = COLUMNS) -> pd.DataFrame:
     """Read the forecasts, one row per hour. `time` is the start of the hour in UTC."""
     # The units are part of the column names, so a change of unit fails here.
-    table = pd.read_csv(path, skiprows=LOCATION_LINES, usecols=["time", *COLUMNS])
-    table = table.rename(columns=COLUMNS).astype(dict.fromkeys(COLUMNS.values(), float))
+    table = pd.read_csv(path, skiprows=LOCATION_LINES, usecols=["time", *columns])
+    table = table.rename(columns=columns).astype(dict.fromkeys(columns.values(), float))
     time = pd.to_datetime(table["time"], format="%Y-%m-%dT%H:%M", utc=True)
     table["time"] = time.dt.as_unit("us")
-    return table[["time", *COLUMNS.values()]]
+    return table[["time", *columns.values()]]

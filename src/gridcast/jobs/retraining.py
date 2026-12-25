@@ -6,20 +6,23 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from gridcast.adapters.registry import Registry
+from gridcast.adapters.registry import RegisteredModel, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.quality import fingerprint
 from gridcast.jobs.forecasting import first_fair_day, history_start, load_champion, today
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.jobs.training import format_scores, name_metrics, report_checks
-from gridcast.training.backtest import TARGET, feature_columns, fit, predict
-from gridcast.training.challenge import compare_with_champion
+from gridcast.training.backtest import TARGET, Model, feature_columns, fit, predict
+from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
 from gridcast.training.dataset import load_tables, make_dataset
 from gridcast.training.final import check_weather_response
 from gridcast.training.models import make_model
 
 logger = logging.getLogger(__name__)
+
+# Two full weeks, so every weekday counts twice.
+MIN_DAYS_FOR_SETUPS = 14
 
 
 def run_retraining(config: Config) -> None:
@@ -58,31 +61,76 @@ def run_retraining(config: Config) -> None:
         logger.info("decision: keep model version %s", champion.version)
         return
 
-    report = config.reports / "retraining.csv"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    challenge.scores.to_csv(report, index=False)
-    version = registry.record(
-        parameters={"model": name, **parameters},
-        metrics={
-            **name_metrics(challenge.scores, "challenger", "recent"),
-            # The setup is the same, so its test result stays the reference for later checks.
-            **keep_test_errors(registry.metrics(champion.version)),
-        },
-        tags={
-            "region": config.region.key,
-            "code": code_version(),
-            "data": fingerprint(demand, weather),
-            "trained_until": last.isoformat(),
-            "gate": "passed",
-        },
-        files=[report, *config.sources],
-        model=model,
-        example=dataset[feature_columns(dataset)].dropna().head(5),
+    version = register(
+        config, registry, champion, model, challenge, dataset, fingerprint(demand, weather), last
     )
     logger.info(
         "decision: version %s is at least as good as the model in use. Look at the results, then "
         "use `make promote` to put it in use",
         version,
+    )
+
+
+def run_setup_challenge(config: Config) -> None:
+    """Compare changed features or settings with the model in use, on days neither has seen.
+
+    Both models are trained on the same period. If the new setup passes the quality gate and is
+    at least as good, exactly the compared model becomes the challenger.
+    """
+    registry = Registry(config.registry)
+    champion = load_champion(config)
+    first = first_fair_day(champion)
+    trained_until = date.fromisoformat(champion.tags["trained_until"])
+    demand, weather = load_all_tables(config, first)
+    last = last_complete_day(demand, config)
+    days = (last - first).days + 1
+    if days < MIN_DAYS_FOR_SETUPS:
+        logger.info("only %d new days, %d are needed", days, MIN_DAYS_FOR_SETUPS)
+        return
+
+    dataset = make_dataset(config, demand, weather, config.split.train.start, last)
+    model, challenge = compare_setups(dataset, champion.model, trained_until, first, config)
+    logger.info("results from %s to %s\n%s", first, last, format_scores(challenge.scores))
+    if not report_checks([*challenge.checks, *check_weather_response(model, config)]):
+        logger.info("decision: keep model version %s", champion.version)
+        return
+    data = fingerprint(demand, weather)
+    version = register(config, registry, champion, model, challenge, dataset, data, trained_until)
+    logger.info("decision: version %s passed. Use `make promote` to put it in use", version)
+
+
+def register(
+    config: Config,
+    registry: Registry,
+    champion: RegisteredModel,
+    model: Model,
+    challenge: Challenge,
+    dataset: pd.DataFrame,
+    data: str,
+    trained_until: date,
+) -> str | None:
+    """Store a model that passed the gate as the new challenger, with its results."""
+    report = config.reports / "retraining.csv"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    challenge.scores.to_csv(report, index=False)
+    name = config.models.final
+    return registry.record(
+        parameters={"model": name, **config.models.parameters[name]},
+        metrics={
+            **name_metrics(challenge.scores, "challenger", "recent"),
+            # The 2026 test was used once, so the first test result stays the reference.
+            **keep_test_errors(registry.metrics(champion.version)),
+        },
+        tags={
+            "region": config.region.key,
+            "code": code_version(),
+            "data": data,
+            "trained_until": trained_until.isoformat(),
+            "gate": "passed",
+        },
+        files=[report, *config.sources],
+        model=model,
+        example=dataset[feature_columns(dataset)].dropna().head(5),
     )
 
 

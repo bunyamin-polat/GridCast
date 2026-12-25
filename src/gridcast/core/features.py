@@ -19,6 +19,10 @@ SAFE_LAG_HOURS = 48
 
 TEMPERATURE_WINDOW_HOURS = 24
 
+# Columns for other points start in the same way, such as temperature_c_buffalo.
+TEMPERATURE = "temperature_c"
+AVERAGE_TEMPERATURE = "temperature_mean_24h"
+
 
 class FeatureSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -94,10 +98,12 @@ def _weather_features(
     )
     weather = select_hours(weather, with_history).set_index("time")
     # Buildings heat up and cool down slowly, so the hours before matter too.
-    average = weather["temperature_c"].rolling(
+    temperature = weather.filter(like=TEMPERATURE)
+    average = temperature.rolling(
         TEMPERATURE_WINDOW_HOURS, min_periods=TEMPERATURE_WINDOW_HOURS // 2
-    )
-    weather["temperature_mean_24h"] = average.mean()
+    ).mean()
+    average.columns = average.columns.str.replace(TEMPERATURE, AVERAGE_TEMPERATURE)
+    weather = pd.concat([weather, average], axis="columns", sort=False)
 
     return _add_degrees(weather.reindex(hours), settings)
 
@@ -107,7 +113,8 @@ def change_temperature(
 ) -> pd.DataFrame:
     """Return the same features for a day that is warmer or colder all day, and the day before."""
     changed = features.copy()
-    changed[["temperature_c", "temperature_mean_24h"]] += degrees
+    kinds = (TEMPERATURE, AVERAGE_TEMPERATURE)
+    changed[[name for name in features if name.startswith(kinds)]] += degrees
     return _add_degrees(changed, settings)
 
 
