@@ -35,7 +35,7 @@ services:
       --port 5000
       --backend-store-uri postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
       --artifacts-destination /artifacts
-      --allowed-hosts localhost:*,127.0.0.1:*
+      --allowed-hosts localhost:*,127.0.0.1:*,mlflow:*
     ports:
       # 5001, because macOS uses 5000 for AirPlay.
       - "127.0.0.1:5001:5000"
@@ -72,7 +72,51 @@ services:
       timeout: 5s
       retries: 24
 
+  api:
+    profiles: [app]
+    image: &image ${GRIDCAST_IMAGE:-gridcast:local}
+    environment: &environment
+      GRIDCAST_CONFIG: configs/compose.yaml
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on: &services
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - api-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health")
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  scheduler:
+    profiles: [app]
+    image: *image
+    command: python pipelines/flows.py
+    environment:
+      <<: *environment
+      PREFECT_API_URL: http://prefect:4200/api
+    depends_on:
+      <<: *services
+      prefect:
+        condition: service_healthy
+    volumes:
+      # The jobs need the tables from `make data` and add new downloads.
+      - ../../data:/app/data
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   mlflow-artifacts:
   prefect-data:
+  api-data:

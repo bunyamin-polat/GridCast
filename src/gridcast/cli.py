@@ -4,7 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from gridcast.config import load_config
+from gridcast.config import config_path, load_config
 from gridcast.jobs import data, forecasting, retraining, training
 
 COMMANDS = {
@@ -24,7 +24,7 @@ COMMANDS = {
 def main() -> None:
     parser = argparse.ArgumentParser(prog="gridcast", description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
-    parser.add_argument("--config", type=Path, default=Path("configs/base.yaml"))
+    parser.add_argument("--config", type=Path, default=config_path())
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

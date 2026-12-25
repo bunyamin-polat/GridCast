@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -44,8 +44,8 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 up: .env  ## Start Postgres, MLflow (http://localhost:5001) and Prefect (http://localhost:4200)
 	$(COMPOSE) up --detach --wait
 
-down:  ## Stop the services and keep their data
-	$(COMPOSE) down
+down:  ## Stop everything and keep the data
+	$(COMPOSE) --profile app down
 
 promote:  ## Put the model that passed the gate in use
 	uv run python -m gridcast.cli promote
@@ -70,3 +70,12 @@ schedule:  ## Run everything on time, until you stop it (needs `make up`)
 
 api:  ## Start the API on http://localhost:8000 (try it on /docs, needs `make up`)
 	uv run --env-file .env uvicorn --factory gridcast.serving.main:build --port 8000
+
+image:  ## Build the Docker image
+	docker build --build-arg CODE_VERSION=$$(git rev-parse HEAD) --tag gridcast:local .
+
+start: .env image  ## Run everything in Docker: services, API and scheduled jobs
+	$(COMPOSE) --profile app up --detach --wait
+
+stop:  ## Stop the API and the scheduled jobs, but not the services
+	$(COMPOSE) stop api scheduler

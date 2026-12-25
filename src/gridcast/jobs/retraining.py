@@ -74,7 +74,7 @@ def run_retraining(config: Config) -> None:
             "trained_until": last.isoformat(),
             "gate": "passed",
         },
-        files=[report, config.source],
+        files=[report, *config.sources],
         model=model,
         example=dataset[feature_columns(dataset)].dropna().head(5),
     )
