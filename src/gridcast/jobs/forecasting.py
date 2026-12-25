@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
-from gridcast.adapters.forecast_store import ForecastStore
+from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.registry import RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
@@ -83,7 +83,7 @@ def run_comparison(config: Config) -> None:
     hours = hours_in_days(first, last, config.timezone)
     with open_client() as client:
         demand, operator = load_recent_demand(client, config, history_start(config, first), last)
-    with open_store(config) as store:
+    with open_store(**config.database.model_dump()) as store:
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
     actual = demand.set_index("time")["demand_mwh"].reindex(hours)
@@ -121,13 +121,8 @@ def load_champion(config: Config) -> RegisteredModel:
     return Registry(config.registry).load_champion(config.paths.models)
 
 
-def open_store(config: Config) -> ForecastStore:
-    database = config.database
-    return ForecastStore(database.host, database.port, database.name)
-
-
 def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
-    with open_store(config) as store:
+    with open_store(**config.database.model_dump()) as store:
         for forecast in forecasts:
             store.save(
                 forecast.values,
@@ -135,6 +130,8 @@ def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
                 forecast.model_version,
                 forecast.source,
             )
+            if forecast.features is not None:
+                store.save_inputs(forecast.features, forecast.issue_time.to_pydatetime())
 
 
 def _version_and_model(registered: RegisteredModel) -> tuple[str, object]:

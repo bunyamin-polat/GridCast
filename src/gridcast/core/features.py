@@ -99,7 +99,19 @@ def _weather_features(
     )
     weather["temperature_mean_24h"] = average.mean()
 
-    features = weather.reindex(hours)
+    return _add_degrees(weather.reindex(hours), settings)
+
+
+def change_temperature(
+    features: pd.DataFrame, degrees: float, settings: FeatureSettings
+) -> pd.DataFrame:
+    """Return the same features for a day that is warmer or colder all day, and the day before."""
+    changed = features.copy()
+    changed[["temperature_c", "temperature_mean_24h"]] += degrees
+    return _add_degrees(changed, settings)
+
+
+def _add_degrees(features: pd.DataFrame, settings: FeatureSettings) -> pd.DataFrame:
     temperature = features["temperature_c"]
     # Demand rises on both sides of a mild temperature. Two separate features let a linear
     # model learn a different slope for each side.
