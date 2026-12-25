@@ -10,6 +10,7 @@ dependencies = [
     "mlflow==3.18.1",
     "pandas>=3.1.2",
     "pandera>=0.37.1",
+    "psycopg[binary]>=3.3.11",
     "pyarrow>=26,<27",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
@@ -34,7 +35,8 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "SIM", "ANN", "T20", "DTZ"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# tests/integration needs Postgres. It runs with `make test-integration`.
+testpaths = ["tests/unit", "tests/data", "tests/model"]
 # importlib: test files in different folders may have the same name.
 addopts = "-q --strict-markers --import-mode=importlib"
 
