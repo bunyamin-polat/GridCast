@@ -7,7 +7,7 @@ from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import pandas as pd
 import psycopg
@@ -27,6 +27,7 @@ from gridcast.serving.recent_answers import RecentAnswers
 from gridcast.serving.schemas import (
     DayForecastResponse,
     HealthResponse,
+    HistoryResponse,
     HourForecast,
     KnownHour,
     PerformanceResponse,
@@ -97,6 +98,16 @@ def create_app(
     def day_limits(day: dt.date, config: Config) -> tuple[dt.datetime, dt.datetime]:
         hours = hours_in_days(day, day, config.timezone)
         return hours[0].to_pydatetime(), (hours[-1] + pd.Timedelta(hours=1)).to_pydatetime()
+
+    def known_hours(rows: list[dict[str, Any]], config: Config) -> list[KnownHour]:
+        return [
+            KnownHour(
+                time=row["time"].astimezone(config.timezone),
+                forecast_mwh=round(row["forecast_mwh"], 1),
+                demand_mwh=row["demand_mwh"],
+            )
+            for row in rows
+        ]
 
     @app.get("/regions")
     def read_regions() -> list[RegionResponse]:
@@ -173,17 +184,32 @@ def create_app(
             error_share=round(errors["model_share"], 4),
             simple_error_share=round(errors["naive_share"], 4),
             simple_weeks_back=ceil(config.features.safe_lag_hours / 168),
-            last_week=[
-                KnownHour(
-                    time=row["time"].astimezone(config.timezone),
-                    forecast_mwh=round(row["forecast_mwh"], 1),
-                    demand_mwh=row["demand_mwh"],
-                )
-                for row in hours
-            ],
+            last_week=known_hours(hours, config),
         )
         answer = body.model_dump_json().encode()
         answers.save((region, "performance"), answer)
+        return Response(answer, media_type="application/json")
+
+    @app.get("/history", response_model=HistoryResponse)
+    def read_history(region: str = DEFAULT_REGION) -> Response:
+        """Return forecast and real use for each hour of the last 28 days with known demand."""
+        config = find_region(region).config
+        answer = answers.get((region, "history"))
+        if answer is not None:
+            return Response(answer, media_type="application/json")
+
+        with open_store(region) as store:
+            known = store.read_performance(days=28)
+            if not known["days"]:
+                raise HTTPException(404, f"there is no known demand for {region} yet")
+            start, end = (
+                day_limits(known["first_day"], config)[0],
+                day_limits(known["last_day"], config)[1],
+            )
+            hours = store.read_known_hours(start, end)
+        body = HistoryResponse(region=region, hours=known_hours(hours, config))
+        answer = body.model_dump_json().encode()
+        answers.save((region, "history"), answer)
         return Response(answer, media_type="application/json")
 
     @app.post("/scenario")
