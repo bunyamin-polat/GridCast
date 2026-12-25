@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Next: running it for past days and comparing with actual demand.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Stored forecasts can be compared with actual demand. Next: retraining when new data arrives.
 
 ## Data
 
@@ -26,6 +26,8 @@ make up      # start Postgres and MLflow (http://localhost:5001)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use
 make forecast # forecast tomorrow and store it in Postgres
+make backfill # forecast past days as if it were that morning
+make compare  # compare stored forecasts with actual demand
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
