@@ -1,0 +1,143 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { App } from './App'
+
+const REGIONS = [
+  { key: 'new_york', name: 'New York State', timezone: 'America/New_York' },
+  { key: 'zurich', name: 'City of Zurich', timezone: 'Europe/Zurich' },
+]
+
+/** 24 hours in which the evening is the highest. */
+const hours = (base: number) =>
+  Array.from({ length: 24 }, (_, hour) => ({
+    time: `2026-12-26T${String(hour).padStart(2, '0')}:00:00+01:00`,
+    forecast_mwh: hour === 18 ? base * 1.5 : base,
+    temperature_c: 5,
+  }))
+
+const PERFORMANCE = {
+  recent_average_mwh: 250,
+  first_day: '2026-12-08',
+  last_day: '2026-12-18',
+  error_mwh: 8.2,
+  error_share: 0.024,
+  simple_error_share: 0.048,
+  simple_weeks_back: 2,
+  last_week: [
+    { time: '2026-12-12T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 },
+    { time: '2026-12-12T01:00:00+01:00', forecast_mwh: 220, demand_mwh: null },
+    { time: '2026-12-12T02:00:00+01:00', forecast_mwh: 230, demand_mwh: 240 },
+  ],
+}
+
+type Answer = { status?: number; body?: unknown }
+let answer: (address: string, body: { temperature_change_c?: number }) => Answer
+const asked: string[] = []
+
+beforeEach(() => {
+  asked.length = 0
+  answer = (address, body) => {
+    if (address === '/regions') return { body: REGIONS }
+    if (address.startsWith('/performance')) return { body: PERFORMANCE }
+    if (address.startsWith('/scenario')) {
+      const effect = -2 * (body.temperature_change_c ?? 0)
+      const changed = hours(200).map((hour) => ({ ...hour, scenario_mwh: hour.forecast_mwh + effect }))
+      return { body: { average_change_mwh: effect, hours: changed } }
+    }
+    const base = address.includes('new_york') ? 16_000 : 200
+    return { body: { date: '2026-12-26', source: 'model', hours: hours(base) } }
+  }
+  vi.stubGlobal('fetch', async (address: string, options?: RequestInit) => {
+    asked.push(address)
+    const { status = 200, body } = answer(address, JSON.parse((options?.body as string) ?? '{}'))
+    return new Response(JSON.stringify(body ?? {}), { status })
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  window.location.hash = ''
+})
+
+test('says when most electricity is used, and starts with Zurich', async () => {
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveProperty(
+    'textContent',
+    'Zurich will use the most electricity at 18:00',
+  )
+  expect(screen.getByText('Tomorrow, Saturday 26 December')).toBeTruthy()
+  expect(screen.getByText('300 MWh')).toBeTruthy()
+  expect(screen.getByText(/quiet: about 18% less/)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Lately, the forecast was off by 2.4% on average' })).toBeTruthy()
+  expect(screen.getByText(/50% smaller than with a simple rule: take the value from the same hour two weeks ago/)).toBeTruthy()
+})
+
+test('every hour can be read', async () => {
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: '04:00, 200 megawatt hours' }))
+
+  expect(screen.getByText('04:00 to 05:00')).toBeTruthy()
+})
+
+test('the other region can be chosen, and opened with a link', async () => {
+  render(<App />)
+  await screen.findByRole('heading', { name: /^Zurich/ })
+
+  fireEvent.click(screen.getByRole('button', { name: 'New York State' }))
+
+  expect(await screen.findByRole('heading', { name: /^New York State will/ })).toBeTruthy()
+  expect(window.location.hash).toBe('#new_york')
+  cleanup()
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: /^New York State will/ })).toBeTruthy()
+})
+
+test('the slider asks the model again', async () => {
+  render(<App />)
+
+  expect(await screen.findByText(/The city would use about 10 MWh more in an average hour, plus 4.9%/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('5 °C colder'), { target: { value: '10' } })
+  expect(await screen.findByText(/about 20 MWh less in an average hour, minus 9.8%/)).toBeTruthy()
+
+  // Going back does not ask again.
+  const before = asked.length
+  fireEvent.change(screen.getByLabelText('10 °C warmer'), { target: { value: '-5' } })
+  expect(await screen.findByText(/about 10 MWh more/)).toBeTruthy()
+  expect(asked.length).toBe(before)
+})
+
+test('before 10:00 it shows today', async () => {
+  const normal = answer
+  answer = (address, body) =>
+    address === '/forecast?region=zurich' ? { status: 404 } : normal(address, body)
+  render(<App />)
+
+  expect(await screen.findByText(/^Today, /)).toBeTruthy()
+  expect(asked.some((address) => /^\/forecast\?region=zurich&date=\d{4}-\d\d-\d\d$/.test(address))).toBe(true)
+})
+
+test('a fallback is explained, and there is no what-if without the model', async () => {
+  const normal = answer
+  answer = (address, body) =>
+    address.startsWith('/forecast')
+      ? { body: { date: '2026-12-26', source: 'fallback', hours: hours(200).map((h) => ({ ...h, temperature_c: null })) } }
+      : normal(address, body)
+  render(<App />)
+
+  expect(await screen.findByText(/The model could not run/)).toBeTruthy()
+  expect(screen.queryByRole('slider')).toBeNull()
+  expect(screen.queryByText('Weather forecast')).toBeNull()
+})
+
+test('a problem with the API gives a clear message', async () => {
+  const normal = answer
+  answer = (address, body) => (address.startsWith('/forecast') ? { status: 503 } : normal(address, body))
+  render(<App />)
+
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    expect.stringContaining('There is no forecast to show right now'),
+  )
+})
