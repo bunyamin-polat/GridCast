@@ -2,8 +2,9 @@
 
 import datetime as dt
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated
 
 import pandas as pd
@@ -23,6 +24,7 @@ from gridcast.serving.schemas import (
     DayForecastResponse,
     HealthResponse,
     HourForecast,
+    RegionResponse,
     ScenarioHour,
     ScenarioRequest,
     ScenarioResponse,
@@ -30,18 +32,29 @@ from gridcast.serving.schemas import (
 
 logger = logging.getLogger(__name__)
 
-OpenStore = Callable[[], AbstractContextManager[ForecastStore]]
+# Takes the key of a region and opens the store with its forecasts.
+OpenStore = Callable[[str], AbstractContextManager[ForecastStore]]
+
+DEFAULT_REGION = "new_york"
+
+
+@dataclass(frozen=True)
+class RegionService:
+    """What the API needs to answer questions about one region."""
+
+    config: Config
+    model: CurrentModel
 
 
 def create_app(
-    config: Config,
+    regions: Mapping[str, RegionService],
     open_store: OpenStore,
-    model: CurrentModel,
+    keep_answers_seconds: float,
     start: Callable[[], None] = lambda: None,
     stop: Callable[[], None] = lambda: None,
 ) -> FastAPI:
-    """Build the API. Database and model are passed in, so tests can replace them."""
-    answers = RecentAnswers(config.serving.keep_answers_seconds)
+    """Build the API. Database and models are passed in, so tests can replace them."""
+    answers = RecentAnswers(keep_answers_seconds)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -51,8 +64,8 @@ def create_app(
 
     app = FastAPI(
         title="GridCast",
-        description="Hourly electricity demand forecast for New York. "
-        "Weather data by Open-Meteo.com (CC BY 4.0), demand data by EIA.",
+        description="Hourly electricity demand forecasts for tomorrow. "
+        "Weather data by Open-Meteo.com (CC BY 4.0), demand data for New York by EIA.",
         lifespan=lifespan,
     )
 
@@ -67,28 +80,46 @@ def create_app(
         # The first forecast creates the tables. Before that, the database is empty.
         return JSONResponse({"detail": "no forecast has been stored yet"}, status_code=404)
 
-    def day_limits(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    def find_region(key: str) -> RegionService:
+        if key not in regions:
+            raise HTTPException(404, f"unknown region {key}, choose from {', '.join(regions)}")
+        return regions[key]
+
+    def day_limits(day: dt.date, config: Config) -> tuple[dt.datetime, dt.datetime]:
         hours = hours_in_days(day, day, config.timezone)
         return hours[0].to_pydatetime(), (hours[-1] + pd.Timedelta(hours=1)).to_pydatetime()
+
+    @app.get("/regions")
+    def read_regions() -> list[RegionResponse]:
+        """List the regions this API has forecasts for."""
+        return [
+            RegionResponse(
+                key=key, name=service.config.region.name, timezone=service.config.timezone.key
+            )
+            for key, service in regions.items()
+        ]
 
     @app.get("/forecast", response_model=DayForecastResponse)
     def read_forecast(
         date: Annotated[
-            dt.date | None, Query(description="Day in New York. Tomorrow when left out.")
+            dt.date | None, Query(description="Local day in the region. Tomorrow when left out.")
         ] = None,
+        region: str = DEFAULT_REGION,
     ) -> Response:
         """Return the stored forecast for one day."""
+        config = find_region(region).config
         day = date or dt.datetime.now(config.timezone).date() + dt.timedelta(days=1)
-        answer = answers.get(day)
+        answer = answers.get((region, day))
         if answer is not None:
             return Response(answer, media_type="application/json")
 
-        with open_store() as store:
-            rows = store.read_rows(*day_limits(day))
+        with open_store(region) as store:
+            rows = store.read_rows(*day_limits(day, config))
         if not rows:
             raise HTTPException(404, f"there is no forecast for {day}")
         fallback = any(row["source"] == "fallback" for row in rows)
         body = DayForecastResponse(
+            region=region,
             date=day,
             source="fallback" if fallback else "model",
             model_version=rows[-1]["model_version"],
@@ -102,7 +133,7 @@ def create_app(
             ],
         )
         answer = body.model_dump_json().encode()
-        answers.save(day, answer)
+        answers.save((region, day), answer)
         return Response(answer, media_type="application/json")
 
     @app.post("/scenario")
@@ -111,11 +142,13 @@ def create_app(
 
         Only the temperature changes. Humidity, wind and clouds stay the same.
         """
-        with open_store() as store:
-            features = store.read_inputs(*day_limits(request.date))
+        service = find_region(request.region)
+        config = service.config
+        with open_store(request.region) as store:
+            features = store.read_inputs(*day_limits(request.date, config))
         if features.empty:
             raise HTTPException(404, f"there are no model inputs for {request.date}")
-        current = load_model()
+        current = load_model(service)
         # The database does not keep the order of the features, and the model needs its own order.
         names = list(current.model.feature_names_in_)
         if not set(names) <= set(features.columns):
@@ -123,6 +156,7 @@ def create_app(
         changed = change_temperature(features, request.temperature_change_c, config.features)
         before, after = (current.model.predict(table[names]) for table in (features, changed))
         return ScenarioResponse(
+            region=request.region,
             date=request.date,
             temperature_change_c=request.temperature_change_c,
             model_version=current.version,
@@ -141,24 +175,26 @@ def create_app(
     def check_health(response: Response) -> HealthResponse:
         """Tell whether the API can answer. Stored forecasts only need the database."""
         try:
-            with open_store() as store:
+            with open_store(DEFAULT_REGION) as store:
                 database = store.is_alive()
         except (psycopg.Error, PoolTimeout):
             database = False
-        try:
-            version = model.get().version
-        except Exception:
-            logger.exception("no model is available")
-            version = None
+        models: dict[str, str | None] = {}
+        for key, service in regions.items():
+            try:
+                models[key] = service.model.get().version
+            except Exception:
+                logger.exception("no model is available for %s", key)
+                models[key] = None
         if not database:
             response.status_code = 503
         return HealthResponse(
-            status="ok" if database else "unavailable", database=database, model_version=version
+            status="ok" if database else "unavailable", database=database, models=models
         )
 
-    def load_model() -> RegisteredModel:
+    def load_model(service: RegionService) -> RegisteredModel:
         try:
-            return model.get()
+            return service.model.get()
         except Exception as error:
             logger.exception("no model is available")
             raise HTTPException(503, "no model is available") from error

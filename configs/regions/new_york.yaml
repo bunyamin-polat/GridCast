@@ -1,0 +1,94 @@
+# New York State: everything that is specific to this region. The rest is in ../base.yaml.
+region:
+  key: new_york
+  name: New York State
+
+timezone: America/New_York
+
+# Local target days. Both the start and the end day are included.
+split:
+  train: {start: 2021-04-01, end: 2025-01-31}
+  validation: {start: 2025-02-01, end: 2025-12-31}
+  test: {start: 2026-01-01, end: 2026-11-30}
+
+demand:
+  region: NYIS
+  # Starts before the training period, so the longest lag (336 hours) exists on its first day.
+  period: {start: 2021-03-15, end: 2026-11-30}
+  # Hourly demand from 2021 to 2025 was between 11,000 and 32,000 MWh. Values far outside that
+  # are errors in the source, such as zeros, and are marked as missing.
+  plausible_mwh: {min: 5000, max: 45000}
+  # Loading fails if more than this share of hours is missing.
+  max_missing_share: 0.005
+
+weather:
+  # One point in New York City, where much of the state's demand is.
+  latitude: 40.71
+  longitude: -74.01
+  # One model for the whole period. "gfs_seamless" mixes in a model that is being retired.
+  model: gfs_global
+  # Starts one day before the training period, for the 24-hour average temperature.
+  period: {start: 2021-03-31, end: 2026-11-30}
+  # Older forecasts only have temperature, and none from 30 December 2023 to 20 January 2024.
+  # From this day on, every value must be there.
+  complete_from: 2024-02-01
+  max_missing_share: 0.005
+
+features:
+  # Hours back from the forecast hour. Anything below 48 is not known in time and is rejected.
+  demand_lags: [48, 72, 168, 336]
+  # Average demand over this many hours, ending 48 hours before the forecast hour.
+  demand_windows: [24, 168]
+  # Demand is lowest between these temperatures (see notebooks/01_eda.ipynb).
+  heating_below_c: 12
+  cooling_above_c: 17
+  # Only holidays that clearly lowered demand in 2024 and 2025.
+  holidays:
+    - New Year's Day
+    - Memorial Day
+    - Independence Day
+    - Labor Day
+    - Thanksgiving Day
+    - Christmas Day
+
+backtest:
+  # The validation period is forecast in blocks. Before each block, the model is trained again
+  # on everything up to 48 hours before it.
+  block_starts: [2025-02-01, 2025-05-01, 2025-08-01, 2025-11-01]
+  gap_hours: 48
+
+models:
+  # Found with "make tune" on the validation period.
+  parameters:
+    ridge: {alpha: 100}
+    random_forest: {n_estimators: 200, min_samples_leaf: 1, max_features: 0.6}
+    xgboost:
+      n_estimators: 800
+      learning_rate: 0.02
+      max_depth: 6
+      min_child_weight: 1
+      subsample: 0.8
+      colsample_bytree: 0.8
+      reg_lambda: 1
+
+evaluation:
+  # Hours that start at 16:00 to 20:00, when demand is highest.
+  peak_hours: [16, 17, 18, 19, 20]
+
+forecast:
+  # Days of demand to load before the forecast day. The longest look back is three weeks.
+  history_days: 23
+  # Missing hours are filled with the day before. With more missing than this, the simple
+  # forecast "same hour last week" is used instead of the model.
+  max_missing_hours: 36
+
+schedule:
+  # Local time, written as "minute hour day month weekday".
+  # The forecast runs at 10:00, so there is one early. It runs again at 10:50 and replaces the
+  # first one, because the newest EIA file appeared at 10:45 on 24 December 2026.
+  forecast: "0,50 10 * * *"
+  compare: "30 11 * * *"
+  retrain: "0 12 1 * *"
+
+registry:
+  model_name: gridcast-new-york

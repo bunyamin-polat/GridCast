@@ -1,3 +1,4 @@
+import gzip
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,3 +23,12 @@ def test_same_content_is_not_saved_twice(tmp_path: Path) -> None:
 
     assert second == first
     assert list(tmp_path.iterdir()) == [first]
+
+
+def test_compressed_version_is_recognised_by_its_content(tmp_path: Path) -> None:
+    first = save_version(b"same" * 1000, tmp_path, ".csv.gz", MORNING)
+    second = save_version(b"same" * 1000, tmp_path, ".csv.gz", EVENING)
+
+    assert second == first
+    assert gzip.decompress(first.read_bytes()) == b"same" * 1000
+    assert first.stat().st_size < 1000

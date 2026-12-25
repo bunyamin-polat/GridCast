@@ -58,7 +58,7 @@ def run_retraining(config: Config) -> None:
         logger.info("decision: keep model version %s", champion.version)
         return
 
-    report = config.paths.reports / "retraining.csv"
+    report = config.reports / "retraining.csv"
     report.parent.mkdir(parents=True, exist_ok=True)
     challenge.scores.to_csv(report, index=False)
     version = registry.record(
@@ -69,6 +69,7 @@ def run_retraining(config: Config) -> None:
             **keep_test_errors(registry.metrics(champion.version)),
         },
         tags={
+            "region": config.region.key,
             "code": code_version(),
             "data": fingerprint(demand, weather),
             "trained_until": last.isoformat(),

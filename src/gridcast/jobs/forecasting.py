@@ -34,7 +34,8 @@ def run_forecast(config: Config) -> None:
 
     local = forecast.values.tz_convert(config.timezone)
     logger.info(
-        "forecast for %s from %s %s: %.0f to %.0f MWh, highest at %s",
+        "%s, forecast for %s from %s %s: %.0f to %.0f MWh, highest at %s",
+        config.region.name,
         day,
         forecast.source,
         forecast.model_version,
@@ -83,7 +84,7 @@ def run_comparison(config: Config) -> None:
     hours = hours_in_days(first, last, config.timezone)
     with open_client() as client:
         demand, operator = load_recent_demand(client, config, history_start(config, first), last)
-    with open_store(**config.database.model_dump()) as store:
+    with open_store(config.region.key, **config.database.model_dump()) as store:
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
     actual = demand.set_index("time")["demand_mwh"].reindex(hours)
@@ -96,8 +97,8 @@ def run_comparison(config: Config) -> None:
         },
         config.timezone,
     )
-    config.paths.reports.mkdir(parents=True, exist_ok=True)
-    result.to_csv(config.paths.reports / "comparison.csv", index=False)
+    config.reports.mkdir(parents=True, exist_ok=True)
+    result.to_csv(config.reports / "comparison.csv", index=False)
     logger.info("average error (MWh)\n%s", result.round(0).to_string(index=False))
 
 
@@ -118,11 +119,11 @@ def first_fair_day(champion: RegisteredModel) -> date:
 
 
 def load_champion(config: Config) -> RegisteredModel:
-    return Registry(config.registry).load_champion(config.paths.models)
+    return Registry(config.registry).load_champion(config.saved_models)
 
 
 def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
-    with open_store(**config.database.model_dump()) as store:
+    with open_store(config.region.key, **config.database.model_dump()) as store:
         for forecast in forecasts:
             store.save(
                 forecast.values,

@@ -13,7 +13,7 @@ from gridcast.core.quality import DataQualityError
 from gridcast.inference.batch import DayForecast, forecast_day
 from gridcast.inference.fallback import naive_forecast
 
-CONFIG = load_config(Path(__file__).parents[2] / "configs" / "base.yaml")
+CONFIG = load_config("new_york", Path(__file__).parents[2] / "configs")
 DAY = date(2026, 11, 1)  # the clocks go back: 25 hours
 HOURS = hours_in_days(DAY, DAY, CONFIG.timezone)
 

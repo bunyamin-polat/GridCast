@@ -37,8 +37,8 @@ def _schema(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     run_sql(f"DROP SCHEMA {SCHEMA} CASCADE")
 
 
-def open_store() -> AbstractContextManager[ForecastStore]:
-    return connect("localhost", 5434, "gridcast")
+def open_store(region: str = "new_york") -> AbstractContextManager[ForecastStore]:
+    return connect(region, "localhost", 5434, "gridcast")
 
 
 def values(first: float) -> pd.Series:
@@ -89,3 +89,43 @@ def test_inputs_come_back_as_they_were_saved() -> None:
 
     assert saved["hour"].tolist() == [0, 1, 2]
     assert saved["demand_lag_48h"].isna().tolist() == [False, True, False]
+
+
+@pytest.mark.usefixtures("_schema")
+def test_regions_do_not_see_each_other() -> None:
+    features = pd.DataFrame({"time": HOURS, "hour": [0, 1, 2]})
+    for region, first in (("new_york", 100.0), ("zurich", 5.0)):
+        with open_store(region) as store:
+            store.save(values(first), ISSUE, "1", "model")
+            store.save_inputs(features.assign(hour=first), ISSUE)
+
+    for region, first in (("new_york", 100.0), ("zurich", 5.0)):
+        with open_store(region) as store:
+            assert store.read(HOURS[0], HOURS[1])["forecast_mwh"].tolist() == [first]
+            assert store.read_inputs(HOURS[0], HOURS[1])["hour"].tolist() == [first]
+
+
+@pytest.mark.usefixtures("_schema")
+def test_old_tables_get_a_region_and_keep_their_rows() -> None:
+    old = f"""
+        CREATE TABLE {SCHEMA}.forecasts (
+            target_time timestamptz NOT NULL, issue_time timestamptz NOT NULL,
+            model_version text NOT NULL, source text NOT NULL,
+            forecast_mwh double precision NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (target_time, issue_time, model_version));
+        CREATE TABLE {SCHEMA}.forecast_inputs (
+            target_time timestamptz NOT NULL, issue_time timestamptz NOT NULL,
+            features jsonb NOT NULL, PRIMARY KEY (target_time, issue_time));
+        INSERT INTO {SCHEMA}.forecasts VALUES
+            ('{HOURS[0]}', '{ISSUE}', '1', 'model', 123);
+        INSERT INTO {SCHEMA}.forecast_inputs VALUES ('{HOURS[0]}', '{ISSUE}', '{{"hour": 7}}');
+    """
+    run_sql(old)
+
+    for _ in range(2):  # the second time there is nothing left to change
+        with open_store("new_york") as store:
+            assert store.read(HOURS[0], HOURS[1])["forecast_mwh"].tolist() == [123.0]
+            assert store.read_inputs(HOURS[0], HOURS[1])["hour"].tolist() == [7]
+    with open_store("zurich") as store:
+        assert store.read(HOURS[0], HOURS[1]).empty
+        store.save(values(5.0), ISSUE, "1", "model")  # the same hour and version, another region

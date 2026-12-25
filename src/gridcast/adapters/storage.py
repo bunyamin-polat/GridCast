@@ -1,5 +1,6 @@
 """Saves raw files as versions that never change."""
 
+import gzip
 import hashlib
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +9,8 @@ from pathlib import Path
 def save_version(content: bytes, folder: Path, suffix: str, now: datetime) -> Path:
     """Save the content as a new version, unless the newest version is already the same.
 
-    The file name holds the download time and the start of the sha256 hash.
+    The file name holds the download time and the start of the sha256 hash of the content. With a
+    suffix that ends in .gz, the file is saved compressed.
     """
     digest = hashlib.sha256(content).hexdigest()[:12]
     versions = sorted(folder.glob(f"*{suffix}"))
@@ -19,6 +21,6 @@ def save_version(content: bytes, folder: Path, suffix: str, now: datetime) -> Pa
     path = folder / f"{now:%Y%m%dT%H%M%SZ}_{digest}{suffix}"
     # Write to a temporary file first, so a crash never leaves half a version behind.
     temporary = path.with_name(f"{path.name}.tmp")
-    temporary.write_bytes(content)
+    temporary.write_bytes(gzip.compress(content) if suffix.endswith(".gz") else content)
     temporary.rename(path)
     return path

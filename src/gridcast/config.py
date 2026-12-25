@@ -142,8 +142,17 @@ class Paths(_Settings):
     models: Path
 
 
+class Region(_Settings):
+    # The key is part of folder names, addresses and database rows.
+    key: str = Field(pattern=r"^[a-z][a-z_]*$")
+    name: str
+
+
 class Config(_Settings):
+    """All settings for one region."""
+
     sources: tuple[Path, ...]  # the files these settings came from
+    region: Region
     timezone: ZoneInfo
     split: Split
     demand: Demand
@@ -162,6 +171,22 @@ class Config(_Settings):
     registry: RegistrySettings
     paths: Paths
 
+    @property
+    def raw_weather(self) -> Path:
+        return self.paths.raw / "weather" / self.region.key
+
+    @property
+    def interim(self) -> Path:
+        return self.paths.interim / self.region.key
+
+    @property
+    def reports(self) -> Path:
+        return self.paths.reports / self.region.key
+
+    @property
+    def saved_models(self) -> Path:
+        return self.paths.models / self.region.key
+
     @model_validator(mode="after")
     def _check_blocks_fill_the_validation_period(self) -> Self:
         starts, validation = self.backtest.block_starts, self.split.validation
@@ -172,30 +197,34 @@ class Config(_Settings):
         return self
 
 
-DEFAULT_CONFIG = Path("configs/base.yaml")
+CONFIG_FOLDER = Path("configs")
 
 
-def config_path() -> Path:
-    """Return the file named in GRIDCAST_CONFIG, or the default."""
-    return Path(os.environ.get("GRIDCAST_CONFIG", DEFAULT_CONFIG))
+def list_regions(folder: Path = CONFIG_FOLDER) -> list[str]:
+    """Return the key of every region that has a settings file."""
+    return sorted(path.stem for path in (folder / "regions").glob("*.yaml"))
 
 
-def load_config(path: Path) -> Config:
-    """Read a YAML file and return checked settings.
+def load_config(region: str, folder: Path = CONFIG_FOLDER) -> Config:
+    """Return the checked settings of one region.
 
-    A file with `extends: other.yaml` only lists what is different from the other file.
+    They come from base.yaml, then the file of the region. GRIDCAST_ENVIRONMENT can name one more
+    file, such as "compose", for settings that depend on where the code runs.
     """
-    settings, sources = _read(path)
-    return Config.model_validate({**settings, "sources": sources})
+    sources = [folder / "base.yaml", folder / "regions" / f"{region}.yaml"]
+    environment = os.environ.get("GRIDCAST_ENVIRONMENT")
+    if environment:
+        sources.append(folder / f"{environment}.yaml")
+
+    settings: dict[str, Any] = {"sources": sources}
+    for path in sources:
+        settings = _merge(settings, yaml.safe_load(path.read_text(encoding="utf-8")))
+    return Config.model_validate(settings)
 
 
-def _read(path: Path) -> tuple[dict[str, Any], tuple[Path, ...]]:
-    settings = yaml.safe_load(path.read_text(encoding="utf-8"))
-    parent = settings.pop("extends", None)
-    if parent is None:
-        return settings, (path,)
-    base, sources = _read(path.parent / parent)
-    return _merge(base, settings), (*sources, path)
+def load_all_configs(folder: Path = CONFIG_FOLDER) -> dict[str, Config]:
+    """Return the settings of every region, by key."""
+    return {region: load_config(region, folder) for region in list_regions(folder)}
 
 
 def _merge(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:

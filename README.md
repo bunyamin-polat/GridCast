@@ -13,6 +13,16 @@ Every morning at 10:00, a grid planner needs to know how much power the next day
 | [EIA-930](https://www.eia.gov/electricity/gridmonitor/) | Hourly electricity demand |
 | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) | Weather forecasts as they were made at the time |
 
+## Regions
+
+Each region has its own settings file in [`configs/regions/`](configs/regions/), its own model and its own forecasts. The rest of the system is shared.
+
+| Key | Region |
+|---|---|
+| `new_york` | New York State |
+
+Commands use New York unless you say otherwise, for example `make forecast REGION=new_york`.
+
 ## Get started
 
 You need [uv](https://docs.astral.sh/uv/), `make` and Docker.
@@ -80,6 +90,9 @@ curl -X POST localhost:8000/scenario -H 'content-type: application/json' \
 
 # Can the API answer right now?
 curl localhost:8000/health
+
+# Which regions are there?
+curl localhost:8000/regions
 ```
 
 The API reads stored forecasts, so `/forecast` works even when no model can be loaded. It notices a promoted model within about a minute, without a restart.
