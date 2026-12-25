@@ -27,6 +27,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
     command: >-
       mlflow server
       --host 0.0.0.0

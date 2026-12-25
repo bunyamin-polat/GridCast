@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. Next: a forecast every day.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. One command forecasts tomorrow and stores it. Next: running it for past days and comparing with actual demand.
 
 ## Data
 
@@ -25,6 +25,7 @@ make tune    # search for better model settings (about 3 minutes)
 make up      # start Postgres and MLflow (http://localhost:5001)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use
+make forecast # forecast tomorrow and store it in Postgres
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```
@@ -57,6 +58,16 @@ See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by
 ## No peeking at the future
 
 The forecast for tomorrow is made at 10:00 today. Every model input must be known by then, so demand has to be at least 48 hours old and weather comes from forecasts, not from measurements. A test changes all demand after 10:00 and checks that the inputs stay the same.
+
+## When something breaks
+
+There is always a forecast for tomorrow:
+
+| Problem | What happens |
+|---|---|
+| Yesterday's demand is late | The hours are filled with the day before |
+| MLflow is down | The last saved copy of the model is used |
+| No weather, no model, or an impossible result | The forecast is "same hour last week", marked as `fallback` |
 
 ## Decisions
 

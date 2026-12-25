@@ -1,6 +1,8 @@
 """Records training runs and stores models in MLflow."""
 
+import logging
 import os
+import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,12 +13,18 @@ from pydantic import BaseModel, ConfigDict
 from xgboost import XGBModel
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
+# Give up quickly when the server is down. The default waits for several minutes.
+os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "2")
+os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "15")
 
 import mlflow
 import mlflow.sklearn
 import mlflow.xgboost
 from mlflow.exceptions import MlflowException
-from mlflow.models import get_model_info, infer_signature
+from mlflow.models import Model, infer_signature
+
+logger = logging.getLogger(__name__)
 
 CHALLENGER = "challenger"  # passed the quality gate and waits for a decision
 CHAMPION = "champion"  # the model in use
@@ -96,9 +104,29 @@ class Registry:
     def load(self, alias: str) -> RegisteredModel:
         """Download the model with this alias."""
         found = self._client.get_model_version_by_alias(self._name, alias)
-        uri = f"models:/{self._name}/{found.version}"
-        flavor = mlflow.xgboost if "xgboost" in get_model_info(uri).flavors else mlflow.sklearn
-        return RegisteredModel(str(found.version), dict(found.tags), flavor.load_model(uri))
+        model = _load_files(f"models:/{self._name}/{found.version}")
+        return RegisteredModel(str(found.version), dict(found.tags), model)
+
+    def load_champion(self, folder: Path) -> tuple[str, Any]:
+        """Load the model in use. When MLflow is down, use the copy from the last time."""
+        note = folder / "champion.txt"
+        try:
+            version = self._client.get_model_version_by_alias(self._name, CHAMPION).version
+            copy = folder / str(version)
+            if not copy.exists():
+                partial = folder / f"{version}.partial"
+                shutil.rmtree(partial, ignore_errors=True)
+                mlflow.artifacts.download_artifacts(
+                    f"models:/{self._name}/{version}", dst_path=str(partial)
+                )
+                partial.rename(copy)
+            note.write_text(str(version))
+        except MlflowException:
+            if not note.exists():
+                raise
+            version = note.read_text()
+            logger.warning("MLflow is not available, using the saved copy of version %s", version)
+        return str(version), _load_files(str(folder / str(version)))
 
     def promote(self) -> tuple[str, str | None]:
         """Make the challenger the champion. Returns the new and the previous version."""
@@ -119,3 +147,10 @@ class Registry:
         self._client.set_registered_model_alias(self._name, CHAMPION, previous)
         self._client.set_registered_model_alias(self._name, PREVIOUS, current)
         return previous, current
+
+
+def _load_files(uri: str) -> Any:  # noqa: ANN401
+    """Load the original model object from a registry address or a local folder."""
+    # Model.load only reads the files, so a local copy also works when the server is down.
+    flavor = mlflow.xgboost if "xgboost" in Model.load(uri).flavors else mlflow.sklearn
+    return flavor.load_model(uri)

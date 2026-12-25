@@ -12,7 +12,7 @@ def save_version(content: bytes, folder: Path, suffix: str, now: datetime) -> Pa
     """
     digest = hashlib.sha256(content).hexdigest()[:12]
     versions = sorted(folder.glob(f"*{suffix}"))
-    if versions and versions[-1].stem.endswith(digest):
+    if versions and versions[-1].name.endswith(f"{digest}{suffix}"):
         return versions[-1]
 
     folder.mkdir(parents=True, exist_ok=True)

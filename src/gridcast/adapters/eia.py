@@ -1,5 +1,6 @@
 """Downloads and reads hourly demand from EIA-930."""
 
+import gzip
 import logging
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -37,7 +38,9 @@ def download_demand(client: httpx.Client, folder: Path, first: date, last: date)
     for half in half_years(first, last):
         response = client.get(URL.format(half=half))
         response.raise_for_status()
-        path = save_version(response.content, folder / half, ".csv", datetime.now(UTC))
+        # About 5 times smaller. mtime=0, so the same content always gives the same file.
+        content = gzip.compress(response.content, mtime=0)
+        path = save_version(content, folder / half, ".csv.gz", datetime.now(UTC))
         logger.info("demand %s: %s", half, path.name)
         paths.append(path)
     return paths

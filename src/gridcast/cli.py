@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -10,15 +11,17 @@ import httpx
 import pandas as pd
 
 from gridcast.adapters.eia import download_demand, read_demand, read_operator_forecast
+from gridcast.adapters.forecast_store import ForecastStore
 from gridcast.adapters.registry import Registry
 from gridcast.adapters.source import code_version
 from gridcast.adapters.weather import download_weather, read_weather
 from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
-from gridcast.core.demand import clean_demand
+from gridcast.core.demand import clean_demand, clean_recent_demand
 from gridcast.core.gate import Check
 from gridcast.core.quality import fingerprint
 from gridcast.core.weather import clean_weather
+from gridcast.inference.batch import forecast_day
 from gridcast.training.backtest import Block, feature_columns, make_blocks, run_backtest
 from gridcast.training.dataset import load_dataset
 from gridcast.training.evaluate import score_forecasts
@@ -81,11 +84,15 @@ def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
             logger.warning("%s: %d hours without a value", column, count)
 
 
+def open_client() -> httpx.Client:
+    """The sources can be slow, and a failed connection is worth a few more tries."""
+    transport = httpx.HTTPTransport(retries=3)
+    return httpx.Client(transport=transport, timeout=60, follow_redirects=True)
+
+
 def run_data(config: Config) -> None:
     """Download, check and save all source data."""
-    # The sources can be slow, and a failed connection is worth a few more tries.
-    transport = httpx.HTTPTransport(retries=3)
-    with httpx.Client(transport=transport, timeout=60, follow_redirects=True) as client:
+    with open_client() as client:
         demand, operator = load_demand(client, config)
         save_table(demand, "demand", config)
         save_table(operator, "operator_forecast", config)
@@ -210,11 +217,70 @@ def format_scores(scores: pd.DataFrame) -> str:
     return table.round({"mae": 0, "rmse": 0, "p90": 0}).to_string(index=False)
 
 
+def run_forecast(config: Config) -> None:
+    """Forecast tomorrow and store the result."""
+    day = datetime.now(config.timezone).date() + timedelta(days=1)
+    first = day - timedelta(days=config.forecast.history_days)
+    registry = Registry(config.registry)
+
+    with open_client() as client:
+        paths = download_demand(client, config.paths.raw / "eia", first, day)
+        demand = clean_recent_demand(
+            read_demand(paths, config.demand.region),
+            hours_in_days(first, day, config.timezone),
+            config.demand.plausible_mwh.min,
+            config.demand.plausible_mwh.max,
+        )
+        forecast = forecast_day(
+            day,
+            demand,
+            load_weather=lambda: load_recent_weather(client, config, day),
+            load_model=lambda: registry.load_champion(config.paths.models),
+            config=config,
+        )
+
+    database = config.database
+    with ForecastStore(database.host, database.port, database.name) as store:
+        store.save(
+            forecast.values,
+            forecast.issue_time.to_pydatetime(),
+            forecast.model_version,
+            forecast.source,
+        )
+    local = forecast.values.tz_convert(config.timezone)
+    logger.info(
+        "forecast for %s from %s %s: %.0f to %.0f MWh, highest at %s",
+        day,
+        forecast.source,
+        forecast.model_version,
+        local.min(),
+        local.max(),
+        f"{local.idxmax():%H:%M}",
+    )
+
+
+def load_recent_weather(client: httpx.Client, config: Config, day: date) -> pd.DataFrame:
+    """Download the weather forecast for one day and the day before it."""
+    hours = hours_in_days(day - timedelta(days=1), day, config.timezone)
+    settings = config.weather
+    path = download_weather(
+        client,
+        config.paths.raw / "weather",
+        latitude=settings.latitude,
+        longitude=settings.longitude,
+        model=settings.model,
+        first=hours[0].date(),
+        last=hours[-1].date(),
+    )
+    return clean_weather(read_weather(path), hours, hours[0], settings.max_missing_share)
+
+
 COMMANDS = {
     "data": run_data,
     "backtest": run_validation,
     "tune": run_tuning,
     "train": run_training,
+    "forecast": run_forecast,
     "promote": run_promotion,
     "rollback": run_rollback,
 }

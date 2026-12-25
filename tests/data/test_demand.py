@@ -2,7 +2,12 @@ import pandas as pd
 import pytest
 from pandera.errors import SchemaError
 
-from gridcast.core.demand import clean_demand
+from gridcast.core.demand import (
+    clean_demand,
+    clean_recent_demand,
+    fill_missing_hours,
+    hide_unpublished,
+)
 from gridcast.core.quality import DataQualityError
 
 HOURS = pd.date_range("2024-01-01", periods=4, freq="h", tz="UTC", unit="us")
@@ -50,3 +55,30 @@ def test_hours_outside_the_period_are_dropped_and_rows_are_sorted() -> None:
 
     assert demand["time"].tolist() == list(HOURS)
     assert demand["demand_mwh"].tolist() == [1e4, 2e4, 3e4, 4e4]
+
+
+def test_recent_hours_without_a_row_or_value_are_missing_not_an_error() -> None:
+    raw = make_raw([15_000, 0, 16_000, 17_000]).drop(index=3)
+
+    demand = clean_recent_demand(raw, HOURS, 5_000, 45_000)
+
+    assert demand["demand_mwh"].isna().tolist() == [False, True, False, True]
+
+
+def test_demand_is_known_one_hour_after_the_hour_ends() -> None:
+    demand = hide_unpublished(make_raw([1e4, 2e4, 3e4, 4e4]), HOURS[3])
+
+    # At 03:00, the hour from 01:00 to 02:00 is the last one published.
+    assert demand["demand_mwh"].isna().tolist() == [False, False, True, True]
+
+
+def test_missing_hours_take_the_value_of_the_day_before() -> None:
+    hours = pd.date_range("2024-01-01", periods=72, freq="h", tz="UTC", unit="us", name="time")
+    values = pd.Series(range(72), dtype=float) + 10_000
+    demand = pd.DataFrame({"time": hours, "demand_mwh": values.mask(values.index >= 48)})
+
+    filled = fill_missing_hours(demand, max_hours=24)
+
+    assert filled["demand_mwh"].tolist()[48:] == values.tolist()[24:48]
+    with pytest.raises(DataQualityError, match="24 hours of demand are missing, the limit is 23"):
+        fill_missing_hours(demand, max_hours=23)

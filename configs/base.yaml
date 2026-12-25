@@ -98,6 +98,18 @@ gate:
   # Hot hours made this much hotter, or cold hours colder, must not lower the forecast.
   temperature_change_c: 5
 
+forecast:
+  # Days of demand to load before the forecast day. The longest look back is three weeks.
+  history_days: 23
+  # Missing hours are filled with the day before. With more missing than this, the simple
+  # forecast "same hour last week" is used instead of the model.
+  max_missing_hours: 36
+
+database:
+  host: localhost
+  port: 5434
+  name: gridcast
+
 registry:
   tracking_uri: http://localhost:5001
   experiment: gridcast
@@ -107,3 +119,4 @@ paths:
   raw: data/raw
   interim: data/interim
   reports: data/reports
+  models: data/models

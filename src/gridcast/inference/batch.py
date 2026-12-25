@@ -1,0 +1,78 @@
+"""Makes the forecast for one day, and always returns one if there is any way to do so."""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+
+import pandas as pd
+
+from gridcast.config import Config
+from gridcast.core.calendar import forecast_time, hours_in_days
+from gridcast.core.demand import fill_missing_hours, hide_unpublished
+from gridcast.core.features import SAFE_LAG_HOURS, build_features
+from gridcast.core.quality import DataQualityError
+from gridcast.inference.fallback import naive_forecast
+from gridcast.training.backtest import Model
+
+logger = logging.getLogger(__name__)
+
+MODEL, FALLBACK = "model", "fallback"
+
+
+@dataclass(frozen=True)
+class DayForecast:
+    issue_time: pd.Timestamp
+    values: pd.Series  # MWh, one value per hour of the day, by start of the hour in UTC
+    model_version: str
+    source: str
+    problem: str | None = None  # why the fallback was used
+
+
+def forecast_day(
+    day: date,
+    demand: pd.DataFrame,
+    load_weather: Callable[[], pd.DataFrame],
+    load_model: Callable[[], tuple[str, Model]],
+    config: Config,
+) -> DayForecast:
+    """Forecast a local day with only what is known at 10:00 the day before.
+
+    Weather and model are passed as functions, so a failure while loading them also ends in the
+    fallback.
+    """
+    issue_time = forecast_time(day, config.timezone)
+    hours = hours_in_days(day, day, config.timezone)
+    known = hide_unpublished(demand, issue_time)
+    try:
+        version, model = load_model()
+        values = _model_forecast(model, known, load_weather(), hours, config)
+    except Exception as error:  # whatever goes wrong, the planner still needs a forecast
+        logger.exception("the model could not make a forecast for %s, using the fallback", day)
+        problem = f"{type(error).__name__}: {error}"
+        return DayForecast(issue_time, naive_forecast(known, hours), "naive", FALLBACK, problem)
+    return DayForecast(issue_time, values, version, MODEL)
+
+
+def _model_forecast(
+    model: Model,
+    demand: pd.DataFrame,
+    weather: pd.DataFrame,
+    hours: pd.DatetimeIndex,
+    config: Config,
+) -> pd.Series:
+    # The features stop 48 hours before the target. Later hours may be empty.
+    needed = demand[demand["time"] <= hours[-1] - pd.Timedelta(hours=SAFE_LAG_HOURS)]
+    missing = int(needed["demand_mwh"].isna().sum())
+    if missing > 0:
+        logger.warning("%d hours of recent demand are missing, using earlier days", missing)
+    demand = fill_missing_hours(needed, config.forecast.max_missing_hours)
+    features = build_features(demand, weather, hours, config.timezone, config.features)
+    if features["temperature_c"].isna().any():
+        raise DataQualityError("the weather forecast is incomplete")
+    values = pd.Series(model.predict(features.drop(columns="time")), index=hours, dtype=float)
+
+    limits = config.demand.plausible_mwh
+    if not values.between(limits.min, limits.max).all():
+        raise DataQualityError(f"impossible forecast between {values.min()} and {values.max()} MWh")
+    return values
