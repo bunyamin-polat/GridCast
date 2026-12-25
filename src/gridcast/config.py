@@ -6,7 +6,7 @@ from typing import Self
 from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Settings(BaseModel):
@@ -46,9 +46,36 @@ class Split(_Settings):
         return self
 
 
+class PlausibleRange(_Settings):
+    """Values outside this range are errors in the source data."""
+
+    min: float
+    max: float
+
+    @model_validator(mode="after")
+    def _check_order(self) -> Self:
+        if self.min >= self.max:
+            raise ValueError(f"min ({self.min}) must be below max ({self.max})")
+        return self
+
+
+class Demand(_Settings):
+    region: str
+    period: Period
+    plausible_mwh: PlausibleRange
+    max_missing_share: float = Field(ge=0, le=1)
+
+
+class Paths(_Settings):
+    raw: Path
+    interim: Path
+
+
 class Config(_Settings):
     timezone: ZoneInfo
     split: Split
+    demand: Demand
+    paths: Paths
 
 
 def load_config(path: Path) -> Config:
