@@ -24,7 +24,7 @@ test:  ## Run the fast tests
 test-integration: up  ## Run the tests that need Postgres
 	uv run --env-file .env pytest tests/integration
 
-check: lint test  ## Run everything CI runs
+check: lint test  ## Run lint and tests of the Python code
 
 data:  ## Download demand and weather data and check them
 	uv run python -m gridcast.cli data --region $(REGION)
