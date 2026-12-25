@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gridcast.adapters.registry import RegistrySettings
 from gridcast.core.features import SAFE_LAG_HOURS, FeatureSettings
 
 
@@ -110,6 +111,7 @@ class Paths(_Settings):
 
 
 class Config(_Settings):
+    source: Path  # the file these settings came from
     timezone: ZoneInfo
     split: Split
     demand: Demand
@@ -120,6 +122,7 @@ class Config(_Settings):
     tuning: Tuning
     evaluation: Evaluation
     gate: Gate
+    registry: RegistrySettings
     paths: Paths
 
     @model_validator(mode="after")
@@ -134,4 +137,5 @@ class Config(_Settings):
 
 def load_config(path: Path) -> Config:
     """Read a YAML file and return checked settings."""
-    return Config.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    settings = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return Config.model_validate({**settings, "source": path})

@@ -1,0 +1,54 @@
+# The services GridCast needs, for your own computer. Start them with `make up`.
+# Ports are only open to this computer (127.0.0.1).
+name: gridcast
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: gridcast
+    ports:
+      # 5434, because 5432 and 5433 are often used by other Postgres servers.
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./create-mlflow-database.sql:/docker-entrypoint-initdb.d/create-mlflow-database.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d mlflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mlflow:
+    # Keep this version the same as mlflow in pyproject.toml.
+    image: ghcr.io/mlflow/mlflow:v3.18.1-full
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >-
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      --artifacts-destination /artifacts
+      --allowed-hosts localhost:*,127.0.0.1:*
+    ports:
+      # 5001, because macOS uses 5000 for AirPlay.
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - mlflow-artifacts:/artifacts
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/health")
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+volumes:
+  postgres-data:
+  mlflow-artifacts:

@@ -1,0 +1,60 @@
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gridcast.adapters.registry import CHALLENGER, CHAMPION, Registry, RegistrySettings
+from gridcast.training.models import make_model
+
+FEATURES = pd.DataFrame(
+    {"hour": np.arange(48) % 24, "day_of_week": 1, "month": 1, "demand_lag_168h": np.arange(48.0)}
+)
+TARGET = FEATURES["demand_lag_168h"] * 2
+
+
+@pytest.fixture
+def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
+    monkeypatch.chdir(tmp_path)  # MLflow writes the model files here
+    settings = RegistrySettings(
+        tracking_uri=f"sqlite:///{tmp_path}/mlflow.db", experiment="test", model_name="test"
+    )
+    return Registry(settings)
+
+
+def record(registry: Registry, tmp_path: Path, name: str | None) -> str | None:
+    report = tmp_path / "report.csv"
+    report.write_text("mae\n1\n")
+    model = make_model(name, {}, seed=1).fit(FEATURES, TARGET) if name else None
+    return registry.record(
+        parameters={"model": name},
+        metrics={"test_mae_all": 1.0},
+        tags={"code": "abc"},
+        files=[report],
+        model=model,
+        example=FEATURES.head(5),
+    )
+
+
+def test_promote_and_roll_back(registry: Registry, tmp_path: Path) -> None:
+    with pytest.raises(LookupError, match="no challenger"):
+        registry.promote()
+
+    # A run without a model, because it failed the gate, leaves no challenger.
+    assert record(registry, tmp_path, None) is None
+    assert registry.find(CHALLENGER) is None
+
+    first = record(registry, tmp_path, "xgboost")
+    assert (registry.find(CHALLENGER), registry.find(CHAMPION)) == (first, None)
+    assert registry.promote() == (first, None)
+    assert (registry.find(CHALLENGER), registry.find(CHAMPION)) == (None, first)
+
+    second = record(registry, tmp_path, "ridge")
+    assert registry.find(CHAMPION) == first  # a new model never replaces the champion by itself
+    assert registry.promote() == (second, first)
+    assert registry.roll_back() == (first, second)
+
+    loaded = registry.load(CHAMPION)
+    expected = make_model("xgboost", {}, seed=1).fit(FEATURES, TARGET).predict(FEATURES)
+    assert (loaded.version, loaded.tags["code"]) == (first, "abc")
+    np.testing.assert_allclose(loaded.model.predict(FEATURES), expected)

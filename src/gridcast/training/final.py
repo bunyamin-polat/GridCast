@@ -54,6 +54,18 @@ def train_and_test(config: Config) -> FinalResult:
     return FinalResult(models[name], test, forecasts, scores, checks)
 
 
+def train_for_use(config: Config) -> tuple[Model, list[Check]]:
+    """Train the tested setup again on all data, including the test period.
+
+    The newest data is the most useful for the next forecasts. The behaviour checks run again,
+    because this is a new model.
+    """
+    name = config.models.final
+    dataset = load_dataset(config, config.split.train.start, config.split.test.end)
+    model = make_model(name, config.models.parameters[name], config.models.seed)
+    return fit(model, dataset), _check_weather_response(model, config)
+
+
 def _check_weather_response(model: Model, config: Config) -> list[Check]:
     """Ask "what if" on the validation period: hot hours get hotter, cold hours get colder."""
     period, change = config.split.validation, config.gate.temperature_change_c

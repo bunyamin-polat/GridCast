@@ -4,7 +4,7 @@ GridCast forecasts tomorrow's hourly electricity demand for New York.
 
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour, using past demand, weather forecasts and the calendar.
 
-**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Next: running it every day.
+**Status:** early development. Demand and weather data can be downloaded and checked, explored and turned into model inputs. The model is trained, tested and passes its quality gate. Training runs and model versions are recorded in MLflow. Next: a forecast every day.
 
 ## Data
 
@@ -15,14 +15,16 @@ Every morning at 10:00, a grid planner needs to know how much power the next day
 
 ## Get started
 
-You need [uv](https://docs.astral.sh/uv/) and `make`.
+You need [uv](https://docs.astral.sh/uv/), `make` and Docker.
 
 ```bash
 make setup   # install Python packages and git hooks
 make data    # download demand and weather data and check them (about 530 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
-make train   # train the final model, test it and run the quality gate
+make up      # start Postgres and MLflow (http://localhost:5001)
+make train   # train the final model, test it, run the quality gate and record it
+make promote # put the model that passed the gate in use
 make check   # run lint and tests, the same as CI
 make help    # list all commands
 ```

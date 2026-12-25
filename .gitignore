@@ -12,6 +12,7 @@ __pycache__/
 # Data and models are rebuilt by the code
 /data/
 /models/
+/mlruns/
 
 # Notebooks / OS / IDE
 .ipynb_checkpoints/
