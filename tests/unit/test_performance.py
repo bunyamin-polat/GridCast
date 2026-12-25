@@ -42,4 +42,6 @@ def test_backfill_starts_after_everything_the_model_has_seen() -> None:
     champion = RegisteredModel("1", {"trained_until": "2026-11-30"}, model=None)
 
     # The forecast for 1 December is made on 30 November, which was used for training.
-    assert first_fair_day(champion) == date(2026, 12, 2)
+    assert first_fair_day(champion, safe_lag_hours=48) == date(2026, 12, 2)
+    # In Zurich, 30 November is published about a week later.
+    assert first_fair_day(champion, safe_lag_hours=192) == date(2026, 12, 8)

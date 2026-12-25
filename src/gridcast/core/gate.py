@@ -31,7 +31,7 @@ def check_against_naive(
             Check(
                 name=f"not worse than naive: {name}",
                 passed=bool(mae.loc[name, model] <= mae.loc[name, naive]),
-                detail=f"MAE {mae.loc[name, model]:,.0f}, naive {mae.loc[name, naive]:,.0f}",
+                detail=f"MAE {mae.loc[name, model]:,.1f}, naive {mae.loc[name, naive]:,.1f}",
             )
         )
     return checks
@@ -49,5 +49,5 @@ def check_against_champion(scores: pd.DataFrame, challenger: str, champion: str)
     return Check(
         name="not worse than the model in use",
         passed=bool(mae[challenger] <= mae[champion]),
-        detail=f"MAE {mae[challenger]:,.0f}, model in use {mae[champion]:,.0f}",
+        detail=f"MAE {mae[challenger]:,.1f}, model in use {mae[champion]:,.1f}",
     )

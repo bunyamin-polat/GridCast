@@ -1,0 +1,115 @@
+# City of Zurich: everything that is specific to this region. The rest is in ../base.yaml.
+region:
+  key: zurich
+  name: City of Zurich
+
+timezone: Europe/Zurich
+
+# Local target days. Both the start and the end day are included.
+split:
+  train: {start: 2021-04-01, end: 2025-01-31}
+  validation: {start: 2025-02-01, end: 2025-12-31}
+  test: {start: 2026-01-01, end: 2026-11-30}
+
+demand:
+  source: ewz
+  # Published with a delay of about 4 to 7 days. On 25 December 2026 at 10:00, the newest full day
+  # was 18 December. Its last hour started 154 hours earlier, and we never count on newer data.
+  published_after_hours: 154
+  period: {start: 2021-03-01, end: 2026-11-30}
+  # Hourly use from 2017 to 2025 was between 183 and 486 MWh.
+  plausible_mwh: {min: 80, max: 800}
+  max_missing_share: 0.005
+
+weather:
+  latitude: 47.38
+  longitude: 8.54
+  model: gfs_global
+  period: {start: 2021-03-31, end: 2026-11-30}
+  # Older forecasts only have temperature, and none from 30 December 2023 to 20 January 2024.
+  complete_from: 2024-02-01
+  max_missing_share: 0.005
+
+features:
+  # 8 days: the newest day that is always known, seen from the end of the forecast day.
+  safe_lag_hours: 192
+  # Two weeks ago. One week ago is not published yet.
+  demand_lags: [336]
+  # Average use over this many hours, ending 8 days before the forecast hour.
+  demand_windows: [24, 168]
+  # Use is lowest between about 15 and 20 degrees.
+  heating_below_c: 15
+  cooling_above_c: 20
+  holiday_country: CH
+  holiday_subdivision: ZH
+  # On all of these, use is 14% to 27% lower than on a similar working day.
+  holidays:
+    - New Year's Day
+    - Good Friday
+    - Easter Monday
+    - Labor Day
+    - Ascension Day
+    - Pentecost Monday
+    - National Day
+    - Christmas Day
+    - Saint Stephen's Day
+  special_days:
+    # Berchtold's Day is not an official holiday, but use is about 20% lower.
+    holiday: ["01-02"]
+    # Many companies are closed: about 15% lower.
+    quiet: ["12-24", "12-27", "12-28", "12-29", "12-30", "12-31"]
+    # Two local festivals, always on a Monday: Sechselaeuten in April and Knabenschiessen in
+    # September. Many people have the afternoon off: about 5% lower. Add new dates every year.
+    festival:
+      - "2021-04-19"
+      - "2021-09-13"
+      - "2022-04-25"
+      - "2022-09-12"
+      - "2023-04-17"
+      - "2023-09-11"
+      - "2024-04-15"
+      - "2024-09-09"
+      - "2025-04-28"
+      - "2025-09-15"
+      - "2026-04-20"
+      - "2026-09-14"
+      - "2027-04-19"
+      - "2027-09-13"
+
+backtest:
+  block_starts: [2025-02-01, 2025-05-01, 2025-08-01, 2025-11-01]
+  gap_hours: 192
+
+models:
+  # Found with "make tune REGION=zurich" on the validation period.
+  parameters:
+    ridge: {alpha: 100}
+    random_forest: {n_estimators: 200, min_samples_leaf: 1, max_features: 0.6}
+    xgboost:
+      n_estimators: 800
+      learning_rate: 0.02
+      max_depth: 6
+      min_child_weight: 1
+      subsample: 0.8
+      colsample_bytree: 0.8
+      reg_lambda: 1
+
+evaluation:
+  # Hours that start at 10:00 to 14:00, when use is highest.
+  peak_hours: [10, 11, 12, 13, 14]
+
+forecast:
+  # The simple forecast looks up to four weeks back.
+  history_days: 30
+  # Up to three more days of delay are filled with the week before.
+  max_missing_hours: 72
+  fill_from_days_back: [7, 14]
+
+schedule:
+  # Local time, written as "minute hour day month weekday".
+  forecast: "0 10 * * *"
+  compare: "30 11 * * *"
+  retrain: "0 12 1 * *"
+
+registry:
+  model_name: gridcast-zurich

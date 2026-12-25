@@ -7,6 +7,7 @@ import httpx
 import pandas as pd
 
 from gridcast.adapters.eia import download_demand, read_demand, read_operator_forecast
+from gridcast.adapters.ewz import download_city_use, read_city_use
 from gridcast.adapters.weather import COLUMNS, FEWER_COLUMNS, download_weather, read_weather
 from gridcast.config import Config, Point
 from gridcast.core.calendar import hours_in_days
@@ -20,24 +21,37 @@ def open_client() -> httpx.Client:
     return httpx.Client(transport=transport, timeout=60, follow_redirects=True)
 
 
-def load_demand(client: httpx.Client, config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Download demand and clean it. Also return the grid operator's forecast."""
+def load_demand(client: httpx.Client, config: Config) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Download demand and clean it. Also return the grid operator's forecast, if there is one."""
     settings = config.demand
+    limits = settings.plausible_mwh
     first, last = settings.period.start, settings.period.end
-    paths = download_demand(client, config.paths.raw / "eia", settings.region, first, last)
-    operator = read_operator_forecast(paths, settings.region)
-    plausible = settings.plausible_mwh
-    known = operator["operator_mwh"].between(plausible.min, plausible.max)
-    hours = hours_in_days(first, last, config.timezone)
-
+    raw, operator = _read_source(client, config, first, last, allow_saved=False)
     demand = clean_demand(
-        read_demand(paths, settings.region),
-        hours=hours,
-        min_mwh=plausible.min,
-        max_mwh=plausible.max,
+        raw,
+        hours=hours_in_days(first, last, config.timezone),
+        min_mwh=limits.min,
+        max_mwh=limits.max,
         max_missing_share=settings.max_missing_share,
     )
-    return demand, operator[known & operator["time"].isin(hours)]
+    return demand, operator
+
+
+def _read_source(
+    client: httpx.Client, config: Config, first: date, last: date, allow_saved: bool
+) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Get raw demand from the source of this region, and the operator's forecast if it has one."""
+    settings = config.demand
+    folder = config.paths.raw / settings.source
+    if settings.source == "ewz":
+        return read_city_use(download_city_use(client, folder, allow_saved)), None
+
+    paths = download_demand(client, folder, settings.region, first, last, allow_saved)
+    operator = read_operator_forecast(paths, settings.region)
+    limits = settings.plausible_mwh
+    known = operator["operator_mwh"].between(limits.min, limits.max)
+    wanted = operator["time"].isin(hours_in_days(first, last, config.timezone))
+    return read_demand(paths, settings.region), operator[known & wanted]
 
 
 def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
@@ -79,17 +93,12 @@ def _load_all_points(
 
 def load_recent_demand(
     client: httpx.Client, config: Config, first: date, last: date
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Download the newest demand and the operator's forecast. Late hours are missing values."""
-    settings = config.demand
-    limits = settings.plausible_mwh
+) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """The same as `load_demand` for the newest days. Late hours are missing values."""
+    limits = config.demand.plausible_mwh
+    raw, operator = _read_source(client, config, first, last, allow_saved=True)
     hours = hours_in_days(first, last, config.timezone)
-    folder = config.paths.raw / "eia"
-    paths = download_demand(client, folder, settings.region, first, last, allow_saved=True)
-    demand = clean_recent_demand(read_demand(paths, settings.region), hours, limits.min, limits.max)
-    operator = read_operator_forecast(paths, settings.region)
-    known = operator["operator_mwh"].between(limits.min, limits.max)
-    return demand, operator[known & operator["time"].isin(hours)]
+    return clean_recent_demand(raw, hours, limits.min, limits.max), operator
 
 
 def load_recent_weather(

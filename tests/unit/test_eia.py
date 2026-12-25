@@ -61,7 +61,7 @@ JANUARY = ("NYIS", date(2024, 1, 1), date(2024, 1, 2))
 
 @pytest.fixture(autouse=True)
 def _no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("gridcast.adapters.eia.WAIT_SECONDS", 0)
+    monkeypatch.setattr("gridcast.adapters.download.WAIT_SECONDS", 0)
 
 
 def client_with(*answers: httpx.Response) -> httpx.Client:

@@ -65,7 +65,8 @@ def create_app(
     app = FastAPI(
         title="GridCast",
         description="Hourly electricity demand forecasts for tomorrow. "
-        "Weather data by Open-Meteo.com (CC BY 4.0), demand data for New York by EIA.",
+        "Weather data by Open-Meteo.com (CC BY 4.0), "
+        "demand data by EIA (New York) and ewz / Stadt Zürich (Zurich, CC0).",
         lifespan=lifespan,
     )
 

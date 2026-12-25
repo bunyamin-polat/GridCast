@@ -1,5 +1,7 @@
 """Cleans hourly demand."""
 
+from collections.abc import Iterable
+
 import pandas as pd
 
 from gridcast.core.quality import DataQualityError, check_missing, select_hours
@@ -24,10 +26,6 @@ def clean_demand(
     return DEMAND.validate(demand)
 
 
-# EIA publishes an hour about one hour after it ends.
-PUBLISHED_AFTER = pd.Timedelta(hours=2)
-
-
 def clean_recent_demand(
     raw: pd.DataFrame, hours: pd.DatetimeIndex, min_mwh: float, max_mwh: float
 ) -> pd.DataFrame:
@@ -37,21 +35,30 @@ def clean_recent_demand(
     return DEMAND.validate(values.rename_axis("time").reset_index())
 
 
-def hide_unpublished(demand: pd.DataFrame, moment: pd.Timestamp) -> pd.DataFrame:
-    """Remove the demand that was not known at the given moment."""
-    known = demand["time"] + PUBLISHED_AFTER <= moment
+def hide_unpublished(
+    demand: pd.DataFrame, moment: pd.Timestamp, published_after_hours: int
+) -> pd.DataFrame:
+    """Remove the demand that was not known at the given moment.
+
+    An hour is known this many hours after it starts.
+    """
+    known = demand["time"] + pd.Timedelta(hours=published_after_hours) <= moment
     return demand.assign(demand_mwh=demand["demand_mwh"].where(known))
 
 
-def fill_missing_hours(demand: pd.DataFrame, max_hours: int) -> pd.DataFrame:
-    """Fill missing hours with the same hour one or two days earlier.
+def fill_missing_hours(
+    demand: pd.DataFrame, max_hours: int, days_back: Iterable[int]
+) -> pd.DataFrame:
+    """Fill missing hours with the same hour some days earlier. The first match is used.
 
     This is only for making a forecast, never for training. The model reacts badly to a whole
-    missing day: in our 2025 check the MAE rose from 615 to 1,072. With this guess it was 662.
+    missing day: in New York in 2025 the MAE rose from 615 to 1,072. With the day before it was 662.
     """
     values = demand.set_index("time")["demand_mwh"]
     missing = int(values.isna().sum())
     if missing > max_hours:
         raise DataQualityError(f"{missing} hours of demand are missing, the limit is {max_hours}")
-    filled = values.fillna(values.shift(24)).fillna(values.shift(48))
+    filled = values
+    for days in days_back:
+        filled = filled.fillna(values.shift(24 * days))
     return filled.reset_index()

@@ -100,3 +100,11 @@ def test_slices_without_hours_are_left_out() -> None:
 
     assert "holiday" not in scores["slice"].tolist()
     assert scores["mae"].eq(0).all()
+
+
+def test_naive_uses_the_newest_whole_week_it_has() -> None:
+    features = pd.DataFrame({"demand_lag_48h": [1.0], "demand_lag_336h": [2.0]})
+
+    assert SeasonalNaive().predict(features).tolist() == [2.0]
+    with pytest.raises(ValueError, match="whole weeks"):
+        SeasonalNaive().predict(features[["demand_lag_48h"]])

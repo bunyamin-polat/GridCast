@@ -32,7 +32,7 @@ def run_retraining(config: Config) -> None:
     """
     registry = Registry(config.registry)
     champion = load_champion(config)
-    first = first_fair_day(champion)
+    first = first_fair_day(champion, config.features.safe_lag_hours)
     demand, weather = load_all_tables(config, first)
     last = last_complete_day(demand, config)
     days = (last - first).days + 1
@@ -79,7 +79,7 @@ def run_setup_challenge(config: Config) -> None:
     """
     registry = Registry(config.registry)
     champion = load_champion(config)
-    first = first_fair_day(champion)
+    first = first_fair_day(champion, config.features.safe_lag_hours)
     trained_until = date.fromisoformat(champion.tags["trained_until"])
     demand, weather = load_all_tables(config, first)
     last = last_complete_day(demand, config)
@@ -172,7 +172,7 @@ def report_recent_error(
     naive = (predict(make_model("naive", {}, 0), recent) - recent[TARGET]).abs().mean()
     expected = expected_error(recent["time"].dt.tz_convert(config.timezone), reference)
     logger.info(
-        "since %s: MAE %.0f, naive %.0f, expected from the test %.0f", start, error, naive, expected
+        "since %s: MAE %.1f, naive %.1f, expected from the test %.1f", start, error, naive, expected
     )
     if error > config.retraining.alert_ratio * expected or error > naive:
         logger.warning("the model in use is doing worse than expected")

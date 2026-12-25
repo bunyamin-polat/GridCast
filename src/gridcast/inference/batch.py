@@ -10,7 +10,7 @@ import pandas as pd
 from gridcast.config import Config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.demand import fill_missing_hours, hide_unpublished
-from gridcast.core.features import SAFE_LAG_HOURS, TEMPERATURE, build_features
+from gridcast.core.features import TEMPERATURE, build_features
 from gridcast.core.quality import DataQualityError
 from gridcast.inference.fallback import naive_forecast
 from gridcast.training.backtest import Model, select_inputs
@@ -44,7 +44,7 @@ def forecast_day(
     """
     issue_time = forecast_time(day, config.timezone)
     hours = hours_in_days(day, day, config.timezone)
-    known = hide_unpublished(demand, issue_time)
+    known = hide_unpublished(demand, issue_time, config.demand.published_after_hours)
     try:
         version, model = load_model()
         features = _build_inputs(known, load_weather(), hours, config)
@@ -52,19 +52,23 @@ def forecast_day(
     except Exception as error:  # whatever goes wrong, the planner still needs a forecast
         logger.exception("the model could not make a forecast for %s, using the fallback", day)
         problem = f"{type(error).__name__}: {error}"
-        return DayForecast(issue_time, naive_forecast(known, hours), "naive", FALLBACK, problem)
+        simple = naive_forecast(known, hours, config.features.safe_lag_hours)
+        return DayForecast(issue_time, simple, "naive", FALLBACK, problem)
     return DayForecast(issue_time, values, version, MODEL, features=features)
 
 
 def _build_inputs(
     demand: pd.DataFrame, weather: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
 ) -> pd.DataFrame:
-    # The features stop 48 hours before the target. Later hours may be empty.
-    needed = demand[demand["time"] <= hours[-1] - pd.Timedelta(hours=SAFE_LAG_HOURS)]
+    # The features stop at the newest hour that is always known. Later hours may be empty.
+    newest = hours[-1] - pd.Timedelta(hours=config.features.safe_lag_hours)
+    needed = demand[demand["time"] <= newest]
     missing = int(needed["demand_mwh"].isna().sum())
     if missing > 0:
         logger.warning("%d hours of recent demand are missing, using earlier days", missing)
-    demand = fill_missing_hours(needed, config.forecast.max_missing_hours)
+    demand = fill_missing_hours(
+        needed, config.forecast.max_missing_hours, config.forecast.fill_from_days_back
+    )
     features = build_features(demand, weather, hours, config.timezone, config.features)
     if features.filter(like=TEMPERATURE).isna().any(axis=None):
         raise DataQualityError("the weather forecast is incomplete")

@@ -15,7 +15,8 @@ def run_data(config: Config) -> None:
     with open_client() as client:
         demand, operator = load_demand(client, config)
         save_table(demand, "demand", config)
-        save_table(operator, "operator_forecast", config)
+        if operator is not None:
+            save_table(operator, "operator_forecast", config)
         save_table(load_weather(client, config), "weather", config)
 
 

@@ -2,15 +2,16 @@
 
 import os
 from datetime import date, timedelta
+from math import ceil
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 from zoneinfo import ZoneInfo
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gridcast.adapters.registry import RegistrySettings
-from gridcast.core.features import SAFE_LAG_HOURS, FeatureSettings
+from gridcast.core.features import FeatureSettings
 
 
 class _Settings(BaseModel):
@@ -64,7 +65,11 @@ class PlausibleRange(_Settings):
 
 
 class Demand(_Settings):
-    region: str
+    source: Literal["eia", "ewz"]
+    # The name of the region in a source that has several.
+    region: str | None = None
+    # How many hours after its start an hour is published, in the slowest normal case.
+    published_after_hours: int = Field(ge=1)
     period: Period
     plausible_mwh: PlausibleRange
     max_missing_share: float = Field(ge=0, le=1)
@@ -87,7 +92,7 @@ class Weather(Point):
 
 class Backtest(_Settings):
     block_starts: tuple[date, ...] = Field(min_length=1)
-    gap_hours: int = Field(ge=SAFE_LAG_HOURS)
+    gap_hours: int
 
 
 class Models(_Settings):
@@ -117,8 +122,9 @@ class Retraining(_Settings):
 
 
 class Forecast(_Settings):
-    history_days: int = Field(ge=22)
+    history_days: int
     max_missing_hours: int = Field(ge=0)
+    fill_from_days_back: tuple[int, ...]
 
 
 class Schedule(_Settings):
@@ -200,6 +206,21 @@ class Config(_Settings):
             raise ValueError("backtest blocks must be in time order")
         if starts[0] != validation.start or starts[-1] > validation.end:
             raise ValueError("backtest blocks must cover exactly the validation period")
+        return self
+
+    @model_validator(mode="after")
+    def _check_time_limits_fit_together(self) -> Self:
+        safe = self.features.safe_lag_hours
+        if self.backtest.gap_hours < safe:
+            raise ValueError(f"the backtest gap must be at least the safe lag of {safe} hours")
+        # At 10:00 the day before, the last hour of the forecast day is up to 38 hours away.
+        if self.demand.published_after_hours > safe - 38:
+            raise ValueError("demand is published too late for this safe lag")
+        # The simple forecast looks at three weeks, starting with the newest one that is known.
+        weeks = ceil(safe / 168) + 2
+        needed = max(ceil(self.features.longest_look_back_hours / 24), 7 * weeks) + 1
+        if self.forecast.history_days < needed:
+            raise ValueError(f"history_days must be at least {needed}")
         return self
 
 
