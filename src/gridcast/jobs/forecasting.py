@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from math import ceil
 
 import pandas as pd
@@ -11,6 +11,7 @@ from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.registry import RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
+from gridcast.core.demand import newest_known_hour
 from gridcast.core.drift import find_unseen_values
 from gridcast.inference.batch import DayForecast, forecast_day
 from gridcast.inference.fallback import naive_forecast
@@ -34,6 +35,7 @@ def run_forecast(config: Config) -> None:
             config=config,
         )
     store_forecasts(config, [forecast])
+    record_newest_demand(config, demand)
     if forecast.features is not None:
         check_for_unseen_inputs(config, day, forecast.features)
 
@@ -48,6 +50,17 @@ def run_forecast(config: Config) -> None:
         local.max(),
         f"{local.idxmax():%H:%M}",
     )
+
+
+def record_newest_demand(config: Config, demand: pd.DataFrame) -> None:
+    """Store which demand was the newest just now, to learn how late the source really is."""
+    newest = newest_known_hour(demand)
+    if newest is None:
+        logger.warning("there is no recent demand at all")
+        return
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        store.save_arrival(newest.to_pydatetime(), datetime.now(UTC))
+    logger.info("newest demand: %s", f"{newest.tz_convert(config.timezone):%d %B %H:%M}")
 
 
 def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -> None:
@@ -111,6 +124,7 @@ def run_comparison(config: Config) -> None:
     hours = hours_in_days(first, last, config.timezone)
     with open_client() as client:
         demand, operator = load_recent_demand(client, config, history_start(config, first), last)
+    record_newest_demand(config, demand)
     actual = demand.set_index("time")["demand_mwh"].reindex(hours)
     others = {"naive": naive_forecast(demand, hours, config.features.safe_lag_hours)}
     if operator is not None:

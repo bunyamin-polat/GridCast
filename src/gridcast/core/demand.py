@@ -35,6 +35,12 @@ def clean_recent_demand(
     return DEMAND.validate(values.rename_axis("time").reset_index())
 
 
+def newest_known_hour(demand: pd.DataFrame) -> pd.Timestamp | None:
+    """Return the start of the newest hour that has a value."""
+    newest = demand.loc[demand["demand_mwh"].notna(), "time"].max()
+    return None if pd.isna(newest) else newest
+
+
 def hide_unpublished(
     demand: pd.DataFrame, moment: pd.Timestamp, published_after_hours: int
 ) -> pd.DataFrame:
