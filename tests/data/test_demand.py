@@ -2,7 +2,8 @@ import pandas as pd
 import pytest
 from pandera.errors import SchemaError
 
-from gridcast.core.demand import DemandDataError, clean_demand
+from gridcast.core.demand import clean_demand
+from gridcast.core.quality import DataQualityError
 
 HOURS = pd.date_range("2024-01-01", periods=4, freq="h", tz="UTC", unit="us")
 
@@ -25,12 +26,12 @@ def test_impossible_value_is_marked_as_missing(bad: float | None) -> None:
 def test_hour_without_a_row_is_rejected() -> None:
     raw = make_raw([15_000, 15_000, 15_000, 15_000]).drop(index=2)
 
-    with pytest.raises(DemandDataError, match="1 hours have no row"):
+    with pytest.raises(DataQualityError, match="1 hours have no row"):
         clean(raw)
 
 
 def test_too_many_missing_values_are_rejected() -> None:
-    with pytest.raises(DemandDataError, match="50.00% of hours are missing"):
+    with pytest.raises(DataQualityError, match="demand_mwh is missing in 50.00%"):
         clean(make_raw([0, 0, 15_000, 15_000]), max_missing_share=0.25)
 
 
