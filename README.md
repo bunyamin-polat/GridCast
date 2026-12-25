@@ -158,6 +158,10 @@ Open http://localhost:3000/d/gridcast to see both regions at a glance:
 
 The numbers about forecasts are updated by the daily `compare` job.
 
+## Alerts
+
+GridCast can send a message to your phone with Telegram: when there is no forecast, the model fails often, the error is high, data is late, or a new model waits for your decision. [What to do when an alert arrives](docs/runbook.md) also explains how to connect Telegram.
+
 ## Logs
 
 All services write to one place. Open http://localhost:3000/d/gridcast-logs to see what is running and what went wrong. The "Problems" box shows each error with its reason, for example that the weather service could not be reached. Logs are kept for 30 days.
