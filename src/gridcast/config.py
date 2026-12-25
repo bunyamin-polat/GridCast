@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gridcast.core.features import FeatureSettings
+
 
 class _Settings(BaseModel):
     # A typo in the YAML file is an error, and settings cannot change after loading.
@@ -84,6 +86,7 @@ class Config(_Settings):
     split: Split
     demand: Demand
     weather: Weather
+    features: FeatureSettings
     paths: Paths
 
 
