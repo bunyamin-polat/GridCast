@@ -12,6 +12,8 @@ dependencies = [
     "pyarrow>=27.0.0",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
+    "scikit-learn>=1.10.0",
+    "xgboost>=3.5.0",
 ]
 
 [build-system]
