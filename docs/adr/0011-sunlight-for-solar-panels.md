@@ -1,6 +1,6 @@
 # 11. Sunlight as a model input
 
-Status: accepted, 26 December 2026
+Status: accepted, 25 December 2026
 
 **Decision:** the model gets one new input, `radiation_mean`: the forecast of sunlight on the ground, averaged over all weather points of the region. It comes from the same weather model as before and is also forecast 48 hours ahead.
 
@@ -20,6 +20,8 @@ We first expected that a newer weather forecast would help most. We compared the
 | Sunlight, trained only on data since February 2024 | 569 | 8.51 |
 
 With `make backtest`, New York went from 541 to 510 MWh (-5.8%). The gain is there in every month and is largest in spring.
+
+**Check on new days:** on 2-24 December 2026, which neither model was trained on, the error fell from 419 to 395 MWh. This is not a fully independent check: errors on two sunny middays in that period gave us the idea.
 
 **Zurich gains little:** about 1% (7.27 to 7.21, average of ten seeds). We keep the input there too, because both regions share the same code and it does no harm.
 
