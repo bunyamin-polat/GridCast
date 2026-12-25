@@ -15,6 +15,7 @@ from gridcast.config import load_config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.serving.app import create_app
 from gridcast.serving.current_model import CurrentModel
+from gridcast.serving.recent_answers import RecentAnswers
 
 CONFIG = load_config(Path(__file__).parents[2] / "configs" / "base.yaml")
 DAY = dt.date(2025, 11, 2)  # the clocks go back: 25 hours
@@ -187,3 +188,29 @@ def test_new_model_is_used_after_the_refresh_time() -> None:
         seen.append(model.get().version)
 
     assert seen == ["1", "1", "2", "2"]
+
+
+def test_answers_are_kept_for_a_short_time() -> None:
+    now = [100.0]
+    answers = RecentAnswers(keep_seconds=30, max_answers=2, clock=lambda: now[0])
+    answers.save("monday", b"old")
+
+    now[0] = 129
+    assert answers.get("monday") == b"old"
+    assert answers.get("tuesday") is None
+    now[0] = 130
+    assert answers.get("monday") is None
+
+    for day in ("a", "b", "c"):
+        answers.save(day, b"")
+    assert len(answers._answers) <= 2
+
+
+def test_second_request_does_not_need_the_database() -> None:
+    store = FakeStore()
+    client = make_client(store)
+    first = client.get("/forecast", params={"date": "2025-11-02"})
+
+    store.read_rows = None  # any use of the database now fails
+
+    assert client.get("/forecast", params={"date": "2025-11-02"}).json() == first.json()
