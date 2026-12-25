@@ -1,0 +1,262 @@
+# The reasons for each limit, and what to do when an alert arrives, are in docs/runbook.md.
+apiVersion: 1
+groups:
+- orgId: 1
+  name: gridcast
+  folder: GridCast
+  interval: 1m
+  rules:
+  - uid: forecast-missing
+    title: No forecast for tomorrow
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: problem
+    annotations:
+      summary: '{{ $labels.name }}: it is after 11:00 and there is no forecast for tomorrow.'
+    data:
+    - refId: A
+      datasourceUid: postgres
+      relativeTimeRange: &id001
+        from: 600
+        to: 0
+      model:
+        refId: A
+        rawSql: >-
+          WITH local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions) SELECT l.name, CASE WHEN l.clock::time
+          >= '11:00' AND count(f.target_time) = 0 THEN 1 ELSE 0 END AS missing FROM local l LEFT JOIN best_forecasts
+          f ON f.region = l.region AND (f.target_time AT TIME ZONE l.timezone)::date = l.clock::date + 1 GROUP BY
+          l.name, l.clock
+        format: table
+        rawQuery: true
+        editorMode: code
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id001
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+  - uid: fallback-often
+    title: The model often fails
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: problem
+    annotations:
+      summary: '{{ $labels.name }}: the simple forecast had to replace the model on more than 2 days this week.'
+    data:
+    - refId: A
+      datasourceUid: postgres
+      relativeTimeRange: &id002
+        from: 600
+        to: 0
+      model:
+        refId: A
+        rawSql: >-
+          WITH local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions) SELECT l.name, count(DISTINCT
+          (f.target_time AT TIME ZONE l.timezone)::date)::int AS days FROM local l LEFT JOIN best_forecasts f ON
+          f.region = l.region AND f.source = 'fallback' AND (f.target_time AT TIME ZONE l.timezone)::date BETWEEN
+          l.clock::date - 5 AND l.clock::date + 1 GROUP BY l.name
+        format: table
+        rawQuery: true
+        editorMode: code
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id002
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 2
+  - uid: error-high
+    title: The forecasts are worse than usual
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: problem
+    annotations:
+      summary: '{{ $labels.name }}: the error of the last 7 known days is more than 1.5 times as high as expected.'
+    data:
+    - refId: A
+      datasourceUid: postgres
+      relativeTimeRange: &id003
+        from: 600
+        to: 0
+      model:
+        refId: A
+        rawSql: >-
+          WITH newest AS (SELECT *, row_number() OVER (PARTITION BY region ORDER BY day DESC) AS age FROM daily_errors
+          WHERE hours >= 23) SELECT r.name, (sum(n.model_error * n.hours) / sum(n.expected_error * n.hours))::float
+          AS ratio FROM newest n JOIN regions r USING (region) WHERE n.age <= 7 GROUP BY r.name HAVING count(*)
+          = 7 AND sum(n.expected_error) > 0
+        format: table
+        rawQuery: true
+        editorMode: code
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id003
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 1.5
+  - uid: demand-late
+    title: Demand data is late
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: problem
+    annotations:
+      summary: '{{ $labels.name }}: the newest demand is at least 3 days later than normal.'
+    data:
+    - refId: A
+      datasourceUid: postgres
+      relativeTimeRange: &id004
+        from: 600
+        to: 0
+      model:
+        refId: A
+        rawSql: >-
+          WITH local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions) SELECT l.name, (l.clock::date
+          - max((a.target_time AT TIME ZONE l.timezone)::date) - l.normal_delay_days)::int AS days_late FROM local
+          l JOIN actuals a ON a.region = l.region AND a.demand_mwh IS NOT NULL GROUP BY l.name, l.clock, l.normal_delay_days
+        format: table
+        rawQuery: true
+        editorMode: code
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id004
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 2
+  - uid: job-failed
+    title: A job failed
+    condition: C
+    for: 0s
+    noDataState: OK
+    execErrState: OK
+    labels:
+      severity: problem
+    annotations:
+      summary: '{{ $labels.region }}: the job {{ $labels.job }} failed. The reason is in the logs.'
+    data:
+    - refId: A
+      datasourceUid: loki
+      relativeTimeRange: &id005
+        from: 3600
+        to: 0
+      model:
+        refId: A
+        expr: sum by (region, job) (count_over_time({level="error"} |= "job failed" [30m]))
+        instant: true
+        range: false
+        queryType: instant
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id005
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+  - uid: api-down
+    title: The API does not answer
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: OK
+    labels:
+      severity: problem
+    annotations:
+      summary: The API has not answered for 10 minutes. This is normal after "make stop".
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange: &id006
+        from: 3600
+        to: 0
+      model:
+        refId: A
+        expr: up{job="api"}
+        instant: true
+        range: false
+        queryType: instant
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id006
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+  - uid: model-waits
+    title: A new model waits for your decision
+    condition: C
+    for: 0s
+    noDataState: OK
+    execErrState: OK
+    labels:
+      severity: info
+    annotations:
+      summary: '{{ $labels.region }}: a new model is at least as good as the one in use. Look at the results and
+        run "make promote".'
+    data:
+    - refId: A
+      datasourceUid: loki
+      relativeTimeRange: &id007
+        from: 3600
+        to: 0
+      model:
+        refId: A
+        expr: sum by (region) (count_over_time({job="retrain"} |= "make promote" [30m]))
+        instant: true
+        range: false
+        queryType: instant
+    - refId: C
+      datasourceUid: __expr__
+      relativeTimeRange: *id007
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0

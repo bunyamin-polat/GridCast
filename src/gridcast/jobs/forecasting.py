@@ -1,7 +1,7 @@
 """Makes and stores forecasts, and compares them with what really happened."""
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
 from math import ceil
 
@@ -11,10 +11,12 @@ from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.registry import RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
+from gridcast.core.drift import find_unseen_values
 from gridcast.inference.batch import DayForecast, forecast_day
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.monitoring.performance import compare_forecasts
+from gridcast.training.dataset import load_dataset
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,8 @@ def run_forecast(config: Config) -> None:
             config=config,
         )
     store_forecasts(config, [forecast])
+    if forecast.features is not None:
+        check_for_unseen_inputs(config, day, forecast.features)
 
     local = forecast.values.tz_convert(config.timezone)
     logger.info(
@@ -44,6 +48,27 @@ def run_forecast(config: Config) -> None:
         local.max(),
         f"{local.idxmax():%H:%M}",
     )
+
+
+def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -> None:
+    """Warn when the model has to forecast something it has never seen, such as record heat."""
+    try:
+        training = load_dataset(config, config.split.train.start, config.split.test.end)
+    except FileNotFoundError:
+        logger.info("no training data on this computer, so unusual inputs are not checked")
+        return
+    unseen = find_unseen_values(training, features)
+    for row in unseen.itertuples():
+        logger.warning(
+            "%s is %.1f for %s, the model has only seen values up to %.1f (%d hours)",
+            row.feature,
+            row.value,
+            day,
+            row.limit_seen,
+            row.hours,
+        )
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        store.save_unseen(day, unseen)
 
 
 def run_backfill(config: Config) -> None:
@@ -95,7 +120,15 @@ def run_comparison(config: Config) -> None:
         # The dashboard reads these tables.
         normal_delay = config.features.safe_lag_hours // 24 - 1
         store.save_region(config.region.name, config.timezone.key, normal_delay)
-        table = pd.DataFrame(others).add_suffix("_mwh").assign(demand_mwh=actual)
+        reference = Registry(config.registry).metrics(champion.version)
+        table = (
+            pd.DataFrame(others)
+            .add_suffix("_mwh")
+            .assign(
+                demand_mwh=actual,
+                expected_error=expected_errors(hours.tz_convert(config.timezone), reference),
+            )
+        )
         store.save_actuals(table)
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
@@ -122,6 +155,24 @@ def first_fair_day(champion: RegisteredModel, safe_lag_hours: int) -> date:
     """
     days = timedelta(days=ceil(safe_lag_hours / 24))
     return date.fromisoformat(champion.tags["trained_until"]) + days
+
+
+def expected_errors(local_time: pd.DatetimeIndex, reference: Mapping[str, float]) -> list[float]:
+    """Return for each hour the error the model had in its test in the same month.
+
+    A month that was not in the test gets the average of the months around it.
+    """
+    overall = reference["test_mae_all"]
+    known = {month: reference.get(f"test_mae_month_{month:02d}") for month in range(1, 13)}
+
+    def expected(month: int) -> float:
+        if known[month] is not None:
+            return known[month]
+        around = [known[(month - 2) % 12 + 1], known[month % 12 + 1]]
+        return sum(around) / 2 if None not in around else overall
+
+    by_month = {month: expected(month) for month in set(local_time.month)}
+    return [by_month[month] for month in local_time.month]
 
 
 def load_champion(config: Config) -> RegisteredModel:

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test telegram drill drill-end test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -45,7 +45,7 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 
 up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
 	$(COMPOSE) up --detach --wait
-	$(COMPOSE) exec -T postgres sh /opt/create-reader.sh
+	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/create-reader.sh
 
 down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down
@@ -95,3 +95,15 @@ smoke-test:  ## Check that the running API answers
 
 challenge:  ## Compare changed features or settings with the model in use, on new days
 	uv run python -m gridcast.cli challenge --region $(REGION)
+
+telegram:  ## Connect your Telegram bot for alerts (paste its token in .env first)
+	uv run python deploy/telegram.py
+	$(COMPOSE) up --detach --wait grafana
+
+DATABASE := $(COMPOSE) exec -T postgres sh -c 'psql --quiet --set ON_ERROR_STOP=1 --username "$$POSTGRES_USER" --dbname gridcast'
+
+drill:  ## Break a made-up region on purpose, to test the alerts (they take up to 12 minutes)
+	$(DATABASE) < deploy/drill/start.sql
+
+drill-end:  ## Remove the made-up region again
+	$(DATABASE) < deploy/drill/end.sql

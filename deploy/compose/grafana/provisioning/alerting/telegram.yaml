@@ -1,0 +1,25 @@
+# Sends every alert to Telegram. The token and the chat come from .env (see docs/runbook.md).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Telegram
+    receivers:
+      - uid: telegram
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: "$TELEGRAM_CHAT_ID"
+          disable_web_page_preview: true
+          message: |
+            {{ range .Alerts }}{{ if eq .Status "firing" }}{{ if eq .Labels.severity "info" }}ℹ️{{ else }}⚠️{{ end }}{{ else }}✅ Solved -{{ end }} {{ .Annotations.summary }}
+            {{ end }}
+
+policies:
+  - orgId: 1
+    receiver: Telegram
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 5m
+    # Remind once a day while a problem lasts.
+    repeat_interval: 24h

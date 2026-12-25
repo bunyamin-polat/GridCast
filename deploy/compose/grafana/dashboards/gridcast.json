@@ -20,6 +20,13 @@
       "icon": "external link"
     },
     {
+      "title": "Alerts",
+      "url": "/alerting/list",
+      "type": "link",
+      "targetBlank": true,
+      "icon": "external link"
+    },
+    {
       "title": "Scheduled jobs",
       "url": "http://localhost:4200",
       "type": "link",
@@ -644,12 +651,71 @@
       "id": 5
     },
     {
+      "type": "table",
+      "title": "Has the model seen this before?",
+      "description": "Inputs of the newest forecasts that are outside everything in the training data. Such a forecast is less certain.",
+      "gridPos": {
+        "h": 7,
+        "w": 9,
+        "x": 15,
+        "y": 24
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres"
+          },
+          "rawSql": "SELECT r.name AS \"Region\", to_char(target_day, 'DD Mon') AS \"Day\", feature AS \"Input\", value AS \"Value\", limit_seen AS \"Seen up to\", hours AS \"Hours\" FROM unseen_inputs JOIN regions r USING (region) WHERE target_day >= current_date - 7 ORDER BY target_day DESC, hours DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          },
+          "decimals": 1,
+          "noValue": "Yes, nothing unusual in the last 7 days"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hours"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "id": 6
+    },
+    {
       "type": "logs",
       "title": "Problems",
       "timeFrom": "24h",
       "gridPos": {
         "h": 7,
-        "w": 24,
+        "w": 15,
         "x": 0,
         "y": 24
       },
@@ -673,7 +739,7 @@
         "sortOrder": "Descending",
         "enableLogDetails": true
       },
-      "id": 6
+      "id": 7
     }
   ]
 }

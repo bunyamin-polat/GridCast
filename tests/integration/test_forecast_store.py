@@ -3,6 +3,7 @@
 import os
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
+from datetime import date
 
 import pandas as pd
 import psycopg
@@ -157,3 +158,23 @@ def test_daily_errors_compare_the_same_known_hours() -> None:
 
     # The forecasts were 110 and 111. The third hour has no demand yet.
     assert rows == [("2026-01-01", 2, 10.5, 20.0, None, False)]
+
+
+@pytest.mark.usefixtures("_schema")
+def test_recent_errors_and_unseen_inputs() -> None:
+    hours = pd.date_range("2026-01-01 05:00", periods=72, freq="h", tz="UTC", unit="us")
+    table = pd.DataFrame({"demand_mwh": 100.0, "naive_mwh": 130.0, "expected_error": 5.0}, hours)
+    unseen = pd.DataFrame(
+        [{"feature": "temperature_c", "hours": 3, "value": 40.0, "limit_seen": 38.0}]
+    )
+    with open_store() as store:
+        store.save_region("New York State", "America/New_York", 1)
+        store.save(pd.Series(110.0, index=hours), ISSUE, "1", "model")
+        store.save_actuals(table)
+        recent = store.read_recent_errors(date(2026, 1, 2), 28)
+        store.save_unseen(date(2026, 1, 2), unseen)
+        store.save_unseen(date(2026, 1, 2), unseen.head(0))  # nothing unusual any more
+        left = store._connection.execute("SELECT count(*) FROM unseen_inputs").fetchone()
+
+    assert recent == {"days": 2, "model_error": 10, "naive_error": 30, "expected_error": 5}
+    assert left == (0,)

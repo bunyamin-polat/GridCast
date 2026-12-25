@@ -16,8 +16,8 @@ services:
       - "127.0.0.1:5434:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./create-mlflow-database.sql:/docker-entrypoint-initdb.d/create-mlflow-database.sql:ro
-      - ./create-reader.sh:/opt/create-reader.sh:ro
+      # Always mount folders. A single file disappears for Docker when git replaces it.
+      - ./postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d mlflow"]
       interval: 3s
@@ -84,7 +84,7 @@ services:
     restart: unless-stopped
     command: -config.file=/etc/loki/loki.yaml
     volumes:
-      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - ./loki:/etc/loki:ro
       - loki-data:/loki
 
   alloy:
@@ -93,7 +93,7 @@ services:
     restart: unless-stopped
     command: run --disable-reporting --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
     volumes:
-      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ./alloy:/etc/alloy:ro
       # This gives access to Docker itself. Fine on your own computer, not on a shared server.
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
@@ -107,7 +107,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
     volumes:
-      - ./prometheus/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
 
   grafana:
@@ -123,6 +123,9 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_LOG_LEVEL: warn
+      # Without these, alerts are only visible in Grafana.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-not-set}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-0}
       # Can only read. Everybody who opens Grafana can send queries.
       READER_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
       GF_PLUGINS_PREINSTALL_DISABLED: "true"

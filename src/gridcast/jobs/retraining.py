@@ -6,11 +6,18 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from gridcast.adapters.registry import RegisteredModel, Registry
+from gridcast.adapters.forecast_store import open_store
+from gridcast.adapters.registry import CHALLENGER, RegisteredModel, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.quality import fingerprint
-from gridcast.jobs.forecasting import first_fair_day, history_start, load_champion, today
+from gridcast.jobs.forecasting import (
+    expected_errors,
+    first_fair_day,
+    history_start,
+    load_champion,
+    today,
+)
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.jobs.training import format_scores, name_metrics, report_checks
 from gridcast.training.backtest import TARGET, Model, feature_columns, fit, predict
@@ -134,6 +141,34 @@ def register(
     )
 
 
+def needs_new_model(config: Config) -> bool:
+    """Tell whether the last weeks were so bad that a new model should compete right now.
+
+    This is checked every day. Without it, the next chance is the first day of the next month.
+    """
+    registry = Registry(config.registry)
+    if registry.find(CHALLENGER) is not None:
+        return False  # a new model already waits for a decision
+    champion = load_champion(config)
+    first = first_fair_day(champion, config.features.safe_lag_hours)
+    window = config.retraining.window_days
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        recent = store.read_recent_errors(first, window)
+    if recent["days"] < window:
+        return False
+    limit = config.retraining.alert_ratio * recent["expected_error"]
+    error = recent["model_error"]
+    if error <= limit and error <= recent["naive_error"]:
+        return False
+    logger.warning(
+        "the error of the last %d days is %.1f, expected were %.1f. A new model competes now",
+        window,
+        error,
+        recent["expected_error"],
+    )
+    return True
+
+
 def load_all_tables(config: Config, first_new_day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Add the newest demand and weather to the tables from `make data`."""
     demand, weather = load_tables(config)
@@ -170,20 +205,13 @@ def report_recent_error(
     recent = dataset[(local_day >= start) & dataset[TARGET].notna()]
     error = (predict(model, recent) - recent[TARGET]).abs().mean()
     naive = (predict(make_model("naive", {}, 0), recent) - recent[TARGET]).abs().mean()
-    expected = expected_error(recent["time"].dt.tz_convert(config.timezone), reference)
+    local = pd.DatetimeIndex(recent["time"]).tz_convert(config.timezone)
+    expected = sum(expected_errors(local, reference)) / len(local)
     logger.info(
         "since %s: MAE %.1f, naive %.1f, expected from the test %.1f", start, error, naive, expected
     )
     if error > config.retraining.alert_ratio * expected or error > naive:
         logger.warning("the model in use is doing worse than expected")
-
-
-def expected_error(local_time: pd.Series, reference: Mapping[str, float]) -> float:
-    """Return the test error for the same months. Without them, use the whole test."""
-    overall = reference["test_mae_all"]
-    months = local_time.dt.month
-    expected = [reference.get(f"test_mae_month_{month:02d}", overall) for month in months]
-    return sum(expected) / len(expected)
 
 
 def keep_test_errors(metrics: Mapping[str, float]) -> dict[str, float]:

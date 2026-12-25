@@ -7,7 +7,8 @@ import pytest
 
 from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
-from gridcast.jobs.retraining import expected_error, last_complete_day
+from gridcast.jobs.forecasting import expected_errors
+from gridcast.jobs.retraining import last_complete_day
 from gridcast.training.backtest import feature_columns, fit
 from gridcast.training.challenge import compare_setups, compare_with_champion
 from gridcast.training.models import make_model
@@ -92,10 +93,17 @@ def test_a_day_counts_only_when_its_last_hour_is_there() -> None:
     assert last_complete_day(demand.iloc[:-1], BASE) == date(2026, 6, 1)
 
 
-def test_expected_error_uses_the_same_months() -> None:
-    time = pd.Series(pd.to_datetime(["2026-08-01", "2026-12-01"]))
+def test_expected_error_uses_the_same_month_or_the_months_around_it() -> None:
+    time = pd.DatetimeIndex(["2026-08-01", "2026-12-01", "2026-05-01"])
+    reference = {
+        "test_mae_all": 700,
+        "test_mae_month_08": 1_100,
+        "test_mae_month_11": 400,
+        "test_mae_month_01": 600,
+    }
 
-    assert expected_error(time, {"test_mae_all": 700, "test_mae_month_08": 1_100}) == 900
+    # December was not in the test: halfway between November and January. May has no neighbours.
+    assert expected_errors(time, reference) == [1_100, 500, 700]
 
 
 def test_new_setup_competes_with_an_older_model_that_knows_fewer_features(config: Config) -> None:
