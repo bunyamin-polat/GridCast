@@ -22,9 +22,22 @@ demand:
   max_missing_share: 0.005
 
 weather:
-  # One point in New York City, where much of the state's demand is.
+  # The main point is New York City, where much of the state's demand is.
   latitude: 40.71
   longitude: -74.01
+  # One city for each of the other 10 load zones of the state's grid. For these, only temperature
+  # and dew point are used. See docs/adr/0006-weather-for-the-whole-state.md.
+  other_points:
+    buffalo: {latitude: 42.89, longitude: -78.88}  # zone A
+    rochester: {latitude: 43.16, longitude: -77.61}  # zone B
+    syracuse: {latitude: 43.05, longitude: -76.15}  # zone C
+    plattsburgh: {latitude: 44.70, longitude: -73.45}  # zone D
+    utica: {latitude: 43.10, longitude: -75.23}  # zone E
+    albany: {latitude: 42.65, longitude: -73.75}  # zone F
+    poughkeepsie: {latitude: 41.70, longitude: -73.92}  # zone G
+    yorktown: {latitude: 41.27, longitude: -73.78}  # zone H
+    yonkers: {latitude: 40.93, longitude: -73.90}  # zone I
+    long_island: {latitude: 40.79, longitude: -73.13}  # zone K
   # One model for the whole period. "gfs_seamless" mixes in a model that is being retired.
   model: gfs_global
   # Starts one day before the training period, for the 24-hour average temperature.

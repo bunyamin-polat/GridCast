@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain schedule api image start stop load-test smoke-test test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -91,3 +91,6 @@ smoke-test:  ## Check that the running API answers
 	@# 200 with a stored forecast, 404 without one. Anything else is a problem.
 	@code=$$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8000/forecast); \
 		echo " /forecast: $$code"; test "$$code" = 200 -o "$$code" = 404
+
+challenge:  ## Compare changed features or settings with the model in use, on new days
+	uv run python -m gridcast.cli challenge --region $(REGION)

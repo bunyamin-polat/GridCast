@@ -9,7 +9,7 @@ from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.jobs.retraining import expected_error, last_complete_day
 from gridcast.training.backtest import feature_columns, fit
-from gridcast.training.challenge import compare_with_champion
+from gridcast.training.challenge import compare_setups, compare_with_champion
 from gridcast.training.models import make_model
 
 BASE = load_config("new_york", Path(__file__).parents[2] / "configs")
@@ -96,3 +96,17 @@ def test_expected_error_uses_the_same_months() -> None:
     time = pd.Series(pd.to_datetime(["2026-08-01", "2026-12-01"]))
 
     assert expected_error(time, {"test_mae_all": 700, "test_mae_month_08": 1_100}) == 900
+
+
+def test_new_setup_competes_with_an_older_model_that_knows_fewer_features(config: Config) -> None:
+    dataset = make_dataset(higher_since_june=0)
+    old = dataset.drop(columns="temperature_c").assign(temperature_c=0.0)  # knew no temperature
+    champion = train_champion(old.drop(columns="is_holiday"), config)
+    first, trained_until = date(2026, 6, 2), date(2026, 5, 31)
+
+    model, result = compare_setups(dataset, champion, trained_until, first, config)
+
+    assert "is_holiday" in model.feature_names_in_
+    assert "is_holiday" not in champion.feature_names_in_
+    assert result.checks[-1].passed
+    assert result.scores.loc[result.scores["slice"] == "all", "days"].tolist() == [27] * 3

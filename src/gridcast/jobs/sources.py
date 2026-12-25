@@ -1,13 +1,14 @@
 """Downloads and cleans demand and weather."""
 
+from collections.abc import Mapping
 from datetime import date, timedelta
 
 import httpx
 import pandas as pd
 
 from gridcast.adapters.eia import download_demand, read_demand, read_operator_forecast
-from gridcast.adapters.weather import download_weather, read_weather
-from gridcast.config import Config
+from gridcast.adapters.weather import COLUMNS, FEWER_COLUMNS, download_weather, read_weather
+from gridcast.config import Config, Point
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import clean_demand, clean_recent_demand
 from gridcast.core.weather import clean_weather
@@ -40,23 +41,40 @@ def load_demand(client: httpx.Client, config: Config) -> tuple[pd.DataFrame, pd.
 
 
 def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
-    """Download and clean weather forecasts."""
+    """Download and clean the weather forecasts for training."""
     settings = config.weather
     hours = hours_in_days(settings.period.start, settings.period.end, config.timezone)
-    path = download_weather(
-        client,
-        config.raw_weather,
-        latitude=settings.latitude,
-        longitude=settings.longitude,
-        model=settings.model,
-        # The last local day ends on the next UTC day.
-        first=hours[0].date(),
-        last=hours[-1].date(),
+    first_day = hours_in_days(settings.complete_from, settings.complete_from, config.timezone)
+    return _load_all_points(client, config, hours, complete_from=first_day[0])
+
+
+def _load_all_points(
+    client: httpx.Client, config: Config, hours: pd.DatetimeIndex, complete_from: pd.Timestamp
+) -> pd.DataFrame:
+    """Download every point of a region and put them side by side in one table."""
+    settings = config.weather
+
+    def load(name: str, point: Point, columns: Mapping[str, str]) -> pd.DataFrame:
+        path = download_weather(
+            client,
+            config.raw_weather / name,
+            latitude=point.latitude,
+            longitude=point.longitude,
+            model=settings.model,
+            # The last local day ends on the next UTC day.
+            first=hours[0].date(),
+            last=hours[-1].date(),
+            columns=columns,
+        )
+        return read_weather(path, columns)
+
+    weather = load("main", settings, COLUMNS)
+    for name, point in settings.other_points.items():
+        other = load(name, point, FEWER_COLUMNS).set_index("time").add_suffix(f"_{name}")
+        weather = weather.merge(other, on="time", how="left", validate="one_to_one")
+    return clean_weather(
+        weather, hours, complete_from, settings.max_missing_share, settings.other_points
     )
-    complete_from = hours_in_days(settings.complete_from, settings.complete_from, config.timezone)[
-        0
-    ]
-    return clean_weather(read_weather(path), hours, complete_from, settings.max_missing_share)
 
 
 def load_recent_demand(
@@ -79,14 +97,4 @@ def load_recent_weather(
 ) -> pd.DataFrame:
     """Download the weather forecasts for the given days and the day before them."""
     hours = hours_in_days(first - timedelta(days=1), last, config.timezone)
-    settings = config.weather
-    path = download_weather(
-        client,
-        config.raw_weather,
-        latitude=settings.latitude,
-        longitude=settings.longitude,
-        model=settings.model,
-        first=hours[0].date(),
-        last=hours[-1].date(),
-    )
-    return clean_weather(read_weather(path), hours, hours[0], settings.max_missing_share)
+    return _load_all_points(client, config, hours, complete_from=hours[0])

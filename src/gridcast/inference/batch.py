@@ -10,10 +10,10 @@ import pandas as pd
 from gridcast.config import Config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.demand import fill_missing_hours, hide_unpublished
-from gridcast.core.features import SAFE_LAG_HOURS, build_features
+from gridcast.core.features import SAFE_LAG_HOURS, TEMPERATURE, build_features
 from gridcast.core.quality import DataQualityError
 from gridcast.inference.fallback import naive_forecast
-from gridcast.training.backtest import Model
+from gridcast.training.backtest import Model, select_inputs
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ def _build_inputs(
         logger.warning("%d hours of recent demand are missing, using earlier days", missing)
     demand = fill_missing_hours(needed, config.forecast.max_missing_hours)
     features = build_features(demand, weather, hours, config.timezone, config.features)
-    if features["temperature_c"].isna().any():
+    if features.filter(like=TEMPERATURE).isna().any(axis=None):
         raise DataQualityError("the weather forecast is incomplete")
     return features
 
@@ -74,7 +74,7 @@ def _build_inputs(
 def _model_forecast(
     model: Model, features: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
 ) -> pd.Series:
-    values = pd.Series(model.predict(features.drop(columns="time")), index=hours, dtype=float)
+    values = pd.Series(model.predict(select_inputs(model, features)), index=hours, dtype=float)
 
     limits = config.demand.plausible_mwh
     if not values.between(limits.min, limits.max).all():
