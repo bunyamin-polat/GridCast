@@ -15,6 +15,7 @@ URL = "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_
 REGION = "Balancing Authority"
 HOUR_END = "UTC Time at End of Hour"
 DEMAND = "Demand (MW)"
+OPERATOR_FORECAST = "Demand Forecast (MW)"
 
 
 def half_years(first: date, last: date) -> list[str]:
@@ -44,10 +45,22 @@ def download_demand(client: httpx.Client, folder: Path, first: date, last: date)
 
 def read_demand(paths: list[Path], region: str) -> pd.DataFrame:
     """Read one region's demand as `time` (start of the hour, UTC) and `demand_mwh`."""
+    return _read_column(paths, region, DEMAND, "demand_mwh")
+
+
+def read_operator_forecast(paths: list[Path], region: str) -> pd.DataFrame:
+    """Read the grid operator's own forecast as `time` and `operator_mwh`.
+
+    Only for comparison. It is not published yet when we make our forecast.
+    """
+    return _read_column(paths, region, OPERATOR_FORECAST, "operator_mwh")
+
+
+def _read_column(paths: list[Path], region: str, column: str, name: str) -> pd.DataFrame:
     parts = []
     for path in paths:
         table = pd.read_csv(
-            path, usecols=[REGION, HOUR_END, DEMAND], thousands=",", encoding="utf-8-sig"
+            path, usecols=[REGION, HOUR_END, column], thousands=",", encoding="utf-8-sig"
         )
         parts.append(table[table[REGION] == region])
     table = pd.concat(parts, ignore_index=True)
@@ -56,6 +69,4 @@ def read_demand(paths: list[Path], region: str) -> pd.DataFrame:
     hour_end = pd.to_datetime(table[HOUR_END], format="%m/%d/%Y %I:%M:%S %p", utc=True)
     hour_start = hour_end - pd.Timedelta(hours=1)
     # The average power over one hour in MW equals the energy used in that hour in MWh.
-    return pd.DataFrame(
-        {"time": hour_start.dt.as_unit("us"), "demand_mwh": table[DEMAND].astype(float)}
-    )
+    return pd.DataFrame({"time": hour_start.dt.as_unit("us"), name: table[column].astype(float)})

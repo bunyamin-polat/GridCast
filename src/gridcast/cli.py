@@ -2,40 +2,47 @@
 
 import argparse
 import logging
-from datetime import date
+import sys
 from functools import partial
 from pathlib import Path
 
 import httpx
 import pandas as pd
 
-from gridcast.adapters.eia import download_demand, read_demand
+from gridcast.adapters.eia import download_demand, read_demand, read_operator_forecast
 from gridcast.adapters.weather import download_weather, read_weather
 from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import clean_demand
-from gridcast.core.features import build_features
 from gridcast.core.weather import clean_weather
 from gridcast.training.backtest import Block, make_blocks, run_backtest
+from gridcast.training.dataset import load_dataset
 from gridcast.training.evaluate import score_forecasts
+from gridcast.training.final import compare_with_operator, train_and_test
 from gridcast.training.models import make_model
 from gridcast.training.tune import tune
 
 logger = logging.getLogger(__name__)
 
 
-def load_demand(client: httpx.Client, config: Config) -> pd.DataFrame:
-    """Download and clean demand."""
+def load_demand(client: httpx.Client, config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Download demand and clean it. Also return the grid operator's forecast."""
     settings = config.demand
     first, last = settings.period.start, settings.period.end
     paths = download_demand(client, config.paths.raw / "eia", first, last)
-    return clean_demand(
+    operator = read_operator_forecast(paths, settings.region)
+    plausible = settings.plausible_mwh
+    known = operator["operator_mwh"].between(plausible.min, plausible.max)
+    hours = hours_in_days(first, last, config.timezone)
+
+    demand = clean_demand(
         read_demand(paths, settings.region),
-        hours=hours_in_days(first, last, config.timezone),
-        min_mwh=settings.plausible_mwh.min,
-        max_mwh=settings.plausible_mwh.max,
+        hours=hours,
+        min_mwh=plausible.min,
+        max_mwh=plausible.max,
         max_missing_share=settings.max_missing_share,
     )
+    return demand, operator[known & operator["time"].isin(hours)]
 
 
 def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
@@ -70,21 +77,14 @@ def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
             logger.warning("%s: %d hours without a value", column, count)
 
 
-def load_dataset(config: Config, first: date, last: date) -> pd.DataFrame:
-    """Build features and add actual demand for the given local days."""
-    demand = pd.read_parquet(config.paths.interim / "demand.parquet")
-    weather = pd.read_parquet(config.paths.interim / "weather.parquet")
-    hours = hours_in_days(first, last, config.timezone)
-    features = build_features(demand, weather, hours, config.timezone, config.features)
-    return features.merge(demand, on="time", how="left", validate="one_to_one")
-
-
 def run_data(config: Config) -> None:
     """Download, check and save all source data."""
     # The sources can be slow, and a failed connection is worth a few more tries.
     transport = httpx.HTTPTransport(retries=3)
     with httpx.Client(transport=transport, timeout=60, follow_redirects=True) as client:
-        save_table(load_demand(client, config), "demand", config)
+        demand, operator = load_demand(client, config)
+        save_table(demand, "demand", config)
+        save_table(operator, "operator_forecast", config)
         save_table(load_weather(client, config), "weather", config)
 
 
@@ -134,13 +134,32 @@ def run_tuning(config: Config) -> None:
         logger.info("%s, best five\n%s", name, results.head(5).to_string(index=False))
 
 
+def run_training(config: Config) -> None:
+    """Train the chosen model, check it on the test period and run the quality gate."""
+    result = train_and_test(config)
+    config.paths.reports.mkdir(parents=True, exist_ok=True)
+    result.scores.to_csv(config.paths.reports / "test.csv", index=False)
+    logger.info("test results\n%s", format_scores(result.scores))
+
+    operator = pd.read_parquet(config.paths.interim / "operator_forecast.parquet")
+    comparison = compare_with_operator(result, operator, config.models.final)
+    logger.info("MAE next to the grid operator\n%s", comparison.round(0).to_string())
+
+    for check in result.checks:
+        logger.info("%s  %s (%s)", "PASS" if check.passed else "FAIL", check.name, check.detail)
+    if not all(check.passed for check in result.checks):
+        logger.error("the model did not pass the quality gate")
+        sys.exit(1)
+    logger.info("the model passed the quality gate")
+
+
 def format_scores(scores: pd.DataFrame) -> str:
     """Round the scores for reading."""
     table = scores.assign(mape=(scores["mape"] * 100).round(1))
     return table.round({"mae": 0, "rmse": 0, "p90": 0}).to_string(index=False)
 
 
-COMMANDS = {"data": run_data, "backtest": run_validation, "tune": run_tuning}
+COMMANDS = {"data": run_data, "backtest": run_validation, "tune": run_tuning, "train": run_training}
 
 
 def main() -> None:

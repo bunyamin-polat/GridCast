@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test check data backtest tune
+.PHONY: help setup lint format test check data backtest tune train
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -29,3 +29,6 @@ backtest:  ## Compare the models on the validation period
 
 tune:  ## Search for better model settings (about 3 minutes)
 	uv run python -m gridcast.cli tune
+
+train:  ## Train the final model, test it and run the quality gate
+	uv run python -m gridcast.cli train

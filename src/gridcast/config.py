@@ -84,6 +84,7 @@ class Backtest(_Settings):
 
 class Models(_Settings):
     seed: int
+    final: str
     parameters: dict[str, dict[str, float | int]]
 
 
@@ -95,6 +96,11 @@ class Tuning(_Settings):
 class Evaluation(_Settings):
     peak_hours: tuple[int, ...]
     extreme_share: float = Field(gt=0, lt=0.5)
+
+
+class Gate(_Settings):
+    min_improvement: float = Field(ge=0, lt=1)
+    temperature_change_c: float = Field(gt=0)
 
 
 class Paths(_Settings):
@@ -113,6 +119,7 @@ class Config(_Settings):
     models: Models
     tuning: Tuning
     evaluation: Evaluation
+    gate: Gate
     paths: Paths
 
     @model_validator(mode="after")
