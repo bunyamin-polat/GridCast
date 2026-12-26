@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Accuracy } from './Accuracy'
 import { type Forecast, type Performance, readNextForecast, readPerformance, readRegions, type Region } from './api'
-import { clock, longDay } from './format'
+import { clock, fullDay, longDay } from './format'
 import { HowItWorks } from './HowItWorks'
 import { NextDay } from './NextDay'
 import { REGION_TEXT } from './text'
@@ -59,8 +59,13 @@ export function App() {
         </a>
         {ready && (
           <p className={data.forecast.source === 'model' ? 'status' : 'status warning'}>
-            {data.forecast.source === 'model' ? `Model ${data.forecast.model_version}` : 'Simple forecast'}, made{' '}
-            {longDay(data.forecast.issued_at)} at {clock(data.forecast.issued_at)}
+            <span>
+              {data.forecast.source === 'model' ? 'Forecast' : 'Simple forecast,'} made{' '}
+              {longDay(data.forecast.issued_at)} at {clock(data.forecast.issued_at)}
+            </span>
+            {data.forecast.source === 'model' && data.forecast.model_trained_at && (
+              <span className="trained">Model trained {fullDay(data.forecast.model_trained_at)}</span>
+            )}
           </p>
         )}
         <div className="regions" role="group" aria-label="Choose a place">

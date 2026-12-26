@@ -38,6 +38,9 @@ class DayForecastResponse(BaseModel):
         description='"fallback" means at least one hour is simply the same hour last week'
     )
     model_version: str
+    model_trained_at: dt.datetime | None = Field(
+        description="Empty when this model is not the one in use, or not loaded yet"
+    )
     issued_at: dt.datetime = Field(description="Only data known at this moment was used")
     hours: list[HourForecast] = Field(description="23, 24 or 25 hours, as clocks can change")
 

@@ -1,5 +1,6 @@
 """Records training runs and stores models in MLflow."""
 
+import datetime as dt
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", "15")
 import mlflow
 import mlflow.sklearn
 import mlflow.xgboost
+from mlflow.entities.model_registry import ModelVersion
 from mlflow.exceptions import MlflowException
 from mlflow.models import Model, infer_signature
 
@@ -60,6 +62,8 @@ class RegisteredModel:
     version: str
     tags: dict[str, str]
     model: Any
+    # Unknown for a saved copy from before this was stored with it.
+    trained_at: dt.datetime | None = None
 
 
 class Registry:
@@ -121,14 +125,14 @@ class Registry:
         """Download the model with this alias."""
         found = self._client.get_model_version_by_alias(self._name, alias)
         model = _load_files(f"models:/{self._name}/{found.version}")
-        return RegisteredModel(str(found.version), dict(found.tags), model)
+        return RegisteredModel(str(found.version), dict(found.tags), model, _trained_at(found))
 
     def load_champion(self, folder: Path) -> RegisteredModel:
         """Load the model in use. When MLflow is down, use the copy from the last time."""
         note = folder / "champion.json"
         try:
             found = self._client.get_model_version_by_alias(self._name, CHAMPION)
-            version, tags = str(found.version), dict(found.tags)
+            version, tags, trained_at = str(found.version), dict(found.tags), _trained_at(found)
             copy = folder / version
             if not copy.exists():
                 partial = folder / f"{version}.partial"
@@ -137,14 +141,16 @@ class Registry:
                     f"models:/{self._name}/{version}", dst_path=str(partial)
                 )
                 partial.rename(copy)
-            note.write_text(json.dumps({"version": version, "tags": tags}))
+            saved = {"version": version, "tags": tags, "trained_at": trained_at.isoformat()}
+            note.write_text(json.dumps(saved))
         except MlflowException:
             if not note.exists():
                 raise
             saved = json.loads(note.read_text())
-            version, tags = saved["version"], saved["tags"]
+            version, tags, time = saved["version"], saved["tags"], saved.get("trained_at")
+            trained_at = dt.datetime.fromisoformat(time) if time else None
             logger.warning("MLflow is not available, using the saved copy of version %s", version)
-        return RegisteredModel(version, tags, _load_files(str(folder / version)))
+        return RegisteredModel(version, tags, _load_files(str(folder / version)), trained_at)
 
     def load_range(self, version: str, folder: Path) -> XGBRegressor | None:
         """Load the small model for the range around the forecasts. Older versions have none.
@@ -198,6 +204,11 @@ class Registry:
         self._client.set_registered_model_alias(self._name, CHAMPION, previous)
         self._client.set_registered_model_alias(self._name, PREVIOUS, current)
         return previous, current
+
+
+def _trained_at(found: ModelVersion) -> dt.datetime:
+    """A model is registered as soon as its training ends. MLflow counts in milliseconds."""
+    return dt.datetime.fromtimestamp(found.creation_timestamp / 1000, dt.UTC)
 
 
 def _load_files(uri: str) -> Any:  # noqa: ANN401
