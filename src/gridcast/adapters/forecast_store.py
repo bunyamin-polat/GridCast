@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS actuals (
     operator_mwh double precision,
     PRIMARY KEY (region, target_time)
 );
--- The error of the model in its test, for the same month.
+-- The error that is normal for the model in this month.
 ALTER TABLE actuals ADD COLUMN IF NOT EXISTS expected_error double precision;
 
 -- Inputs of a forecast that are outside everything the model has learned from.

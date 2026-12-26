@@ -1,13 +1,17 @@
 """Saves all source data for training."""
 
 import logging
+from pathlib import Path
 
 import pandas as pd
 
+from gridcast.adapters.storage import newest_versions
 from gridcast.config import Config
 from gridcast.jobs.sources import load_demand, load_weather, open_client
 
 logger = logging.getLogger(__name__)
+
+RAW_FILES = "raw_files.txt"
 
 
 def run_data(config: Config) -> None:
@@ -18,6 +22,26 @@ def run_data(config: Config) -> None:
         if operator is not None:
             save_table(operator, "operator_forecast", config)
         save_table(load_weather(client, config), "weather", config)
+    (config.interim / RAW_FILES).write_text("\n".join(newest_raw_files(config)))
+
+
+def list_raw_files(config: Config) -> Path:
+    """Write down which raw files the current tables come from, to store it next to a model.
+
+    These are the files behind the tables from `make data`, and the newest ones after that.
+    """
+    saved = config.interim / RAW_FILES
+    before = saved.read_text().splitlines() if saved.exists() else ["unknown, run `make data`"]
+    lines = ["Tables from `make data`:", *before, "", "Newest files:", *newest_raw_files(config)]
+    config.reports.mkdir(parents=True, exist_ok=True)
+    output = config.reports / RAW_FILES
+    output.write_text("\n".join(lines) + "\n")
+    return output
+
+
+def newest_raw_files(config: Config) -> list[str]:
+    demand = config.paths.raw / config.demand.source
+    return [*newest_versions(demand), *newest_versions(config.raw_weather)]
 
 
 def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
