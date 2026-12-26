@@ -44,6 +44,8 @@ COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
 	cp .env.example .env
 
 up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://localhost:4200) and Grafana (http://localhost:3000)
+	@# On Linux, Docker would create this folder for another user, and we could not write to it.
+	@mkdir -p data/interim
 	$(COMPOSE) up --detach --wait
 	$(COMPOSE) exec -T postgres sh < deploy/compose/postgres/create-reader.sh
 
@@ -118,7 +120,7 @@ KUBECTL := kubectl --kubeconfig .kube/config
 # Postgres and MLflow stay in Docker Compose. The cluster joins their network, so the names
 # "postgres" and "mlflow" also work inside it.
 cluster: image up  ## Run the API in a small Kubernetes cluster on http://localhost:8080 (needs kind and kubectl)
-	@mkdir -p .kube data/interim
+	@mkdir -p .kube
 	@kind get clusters 2>/dev/null | grep -qx gridcast || \
 		kind create cluster --config deploy/kubernetes/cluster.yaml --kubeconfig .kube/config --wait 120s
 	@docker network connect gridcast_default gridcast-control-plane 2>/dev/null || true
