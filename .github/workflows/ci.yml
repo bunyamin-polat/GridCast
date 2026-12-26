@@ -1,14 +1,48 @@
 name: CI
 
+# A pull request only runs what its files can change, see .github/needed.py. Everything runs on
+# Monday mornings, and when somebody starts it by hand.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # A new commit in a pull request makes the older run useless.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      integration: ${{ steps.needed.outputs.integration }}
+      web: ${{ steps.needed.outputs.web }}
+      cloud: ${{ steps.needed.outputs.cloud }}
+      image: ${{ steps.needed.outputs.image }}
+      cluster: ${{ steps.needed.outputs.cluster }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the pull request, merged into main, and main before that
+      - id: needed
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD > files.txt
+          else
+            : > files.txt # no names: run everything
+          fi
+          python3 .github/needed.py < files.txt | tee -a "$GITHUB_OUTPUT"
+
+  # The conditions below ask for "not false". When the job above fails, there is no answer, and
+  # everything runs. GitHub counts a check that was left out as passed.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -20,6 +54,8 @@ jobs:
       - run: make docs
 
   integration:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.integration != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -45,6 +81,8 @@ jobs:
       - run: make views test-views
 
   web:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -58,6 +96,8 @@ jobs:
 
   cloud:
     # The provider is replaced by a made-up one, so this needs no AWS account and costs nothing.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cloud != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -69,8 +109,9 @@ jobs:
       - run: make check-cloud
 
   image:
-    # On main, cd.yml does the same and then publishes the image.
-    if: github.event_name == 'pull_request'
+    # After a merge, cd.yml does the same and then publishes the image.
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.image != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -83,6 +124,7 @@ jobs:
       - name: Make a backup, lose the data and restore it
         run: deploy/backup/drill.sh
       - name: Install kind
+        if: needs.changes.outputs.cluster != 'false'
         run: |
           curl --fail --silent --show-error --location --output kind \
             https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
@@ -91,9 +133,11 @@ jobs:
         env:
           KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       # The same image in Kubernetes. The drill fails when one request fails.
-      - run: make cluster
-      - run: make smoke-test ADDRESS=http://localhost:8080
-      - run: make cluster-drill
+      - if: needs.changes.outputs.cluster != 'false'
+        run: |
+          make cluster
+          make smoke-test ADDRESS=http://localhost:8080
+          make cluster-drill
       - if: failure()
         run: |
           docker compose -p gridcast logs --tail 50
