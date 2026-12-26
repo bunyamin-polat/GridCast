@@ -191,7 +191,8 @@ region      = "eu-central-2"    # Zurich, about 10% more expensive
 
 ## From code to a running image
 
-- **Every pull request:** lint, tests, database tests, web page tests, and a check of the running Docker image, also in Kubernetes.
+- **Every pull request:** lint, the fast tests and this website. What else runs depends on the changed files: the database tests, the web page tests, the running Docker image, and the same image in Kubernetes. A change of only texts takes about a minute instead of six. The rules are in [`.github/needed.py`](https://github.com/bunyamin-polat/GridCast/blob/main/.github/needed.py). A file it does not know starts everything.
+- **Every Monday:** everything runs, whatever has changed.
 - **When the model can change:** a comment shows its error before and after, on the 2025 validation period.
 - **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
 
