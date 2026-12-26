@@ -4,18 +4,26 @@ import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from math import ceil
 
 import pandas as pd
 from xgboost import XGBRegressor
 
 from gridcast.adapters.forecast_store import ForecastStore, open_store
-from gridcast.adapters.registry import CHAMPION, SHADOW, RegisteredModel, Registry
+from gridcast.adapters.registry import CHAMPION, SHADOW, WEATHER_TAG, RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.demand import newest_known_hour
 from gridcast.core.drift import find_unseen_values
-from gridcast.inference.batch import MODEL, NAIVE, DayForecast, forecast_day, model_forecast
+from gridcast.inference.batch import (
+    MODEL,
+    NAIVE,
+    DayForecast,
+    build_inputs,
+    forecast_day,
+    model_forecast,
+)
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.training.backtest import select_inputs
@@ -33,21 +41,28 @@ DAYS_TO_WAIT = 60
 def run_forecast(config: Config) -> None:
     """Forecast tomorrow and store the result."""
     day = today(config) + timedelta(days=1)
+
+    @cache
+    def champion() -> RegisteredModel:
+        return load_champion(config)
+
     with open_client() as client:
         demand, _ = load_recent_demand(client, config, history_start(config, day), day)
         forecast = forecast_day(
             day,
             demand,
-            load_weather=lambda: load_recent_weather(client, config, day, day),
-            load_model=lambda: _version_and_model(load_champion(config)),
+            load_weather=lambda: load_recent_weather(
+                client, config_for(champion(), config), day, day
+            ),
+            load_model=lambda: _version_and_model(champion()),
             config=config,
         )
     [forecast] = add_ranges(config, [forecast])
     store_forecasts(config, [forecast])
     record_newest_demand(config, demand)
     if forecast.features is not None:
-        check_for_unseen_inputs(config, day, forecast.features)
-        forecast_in_background(config, forecast)
+        check_for_unseen_inputs(champion(), config, day, forecast.features)
+        forecast_in_background(config_for(champion(), config), day, demand, forecast)
 
     local = forecast.values.tz_convert(config.timezone)
     logger.info(
@@ -97,17 +112,27 @@ def record_newest_demand(config: Config, demand: pd.DataFrame) -> None:
     logger.info("newest demand: %s", f"{newest.tz_convert(config.timezone):%d %B %H:%M}")
 
 
-def forecast_in_background(config: Config, real: DayForecast) -> None:
-    """Let the shadow model forecast the same day with the same inputs, if there is one.
+def forecast_in_background(
+    config: Config, day: date, demand: pd.DataFrame, real: DayForecast
+) -> None:
+    """Let the shadow model forecast the same day, if there is one.
 
-    The real forecast is already stored. Whatever goes wrong here must not change that.
+    `config` has the weather of the model in use. A shadow that was trained with the other weather
+    gets its own. The real forecast is already stored. Whatever goes wrong here must not change
+    that.
     """
     try:
         registry = Registry(config.registry)
         if registry.find(SHADOW) is None:
             return
         shadow = registry.load(SHADOW)
-        values = model_forecast(shadow.model, real.features, real.values.index, config)
+        own, features = config_for(shadow, config), real.features
+        if own.weather != config.weather:
+            with open_client() as client:
+                features = build_inputs(
+                    day, demand, load_recent_weather(client, own, day, day), own
+                )
+        values = model_forecast(shadow.model, features, real.values.index, config)
         with open_store(config.region.key, **config.database.model_dump()) as store:
             store.save_shadow(values, real.issue_time.to_pydatetime(), shadow.version)
     except Exception:
@@ -136,18 +161,21 @@ def report_shadow(store: ForecastStore) -> None:
         )
 
 
-def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -> None:
+def check_for_unseen_inputs(
+    champion: RegisteredModel, config: Config, day: date, features: pd.DataFrame
+) -> None:
     """Warn when the model has to forecast something it has never seen, such as record heat.
 
     `features` can have more columns than the model in use needs. Those are not checked.
     """
     try:
-        training = load_dataset(config, config.split.train.start, config.split.test.end)
+        training = load_dataset(
+            config_for(champion, config), config.split.train.start, config.split.test.end
+        )
     except FileNotFoundError:
         logger.info("no training data on this computer, so unusual inputs are not checked")
         return
-    model = load_champion(config).model
-    unseen = find_unseen_values(training, select_inputs(model, features))
+    unseen = find_unseen_values(training, select_inputs(champion.model, features))
     for row in unseen.itertuples():
         logger.warning(
             "%s is %.1f for %s, the model has only seen values up to %.1f (%d hours)",
@@ -181,7 +209,7 @@ def run_backfill(config: Config) -> None:
         return
     with open_client() as client:
         demand, _ = load_recent_demand(client, config, history_start(config, days[0]), days[-1])
-        weather = load_recent_weather(client, config, days[0], days[-1])
+        weather = load_recent_weather(client, config_for(champion, config), days[0], days[-1])
 
     forecasts = [
         forecast_day(
@@ -311,6 +339,14 @@ def expected_errors(local_time: pd.DatetimeIndex, reference: Mapping[str, float]
 
     by_month = {month: expected(month) for month in set(local_time.month)}
     return [by_month[month] for month in local_time.month]
+
+
+def config_for(model: RegisteredModel, config: Config) -> Config:
+    """Return the settings with the weather forecasts that this model was trained with.
+
+    Models from before there was a choice have no tag. They only know the older forecasts.
+    """
+    return config.with_weather(model.tags.get(WEATHER_TAG, "two_days_before"))
 
 
 def load_champion(config: Config) -> RegisteredModel:

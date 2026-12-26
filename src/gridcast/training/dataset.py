@@ -4,7 +4,7 @@ from datetime import date
 
 import pandas as pd
 
-from gridcast.config import Config
+from gridcast.config import WEATHER_TABLES, Config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.features import TEMPERATURE, build_features
 
@@ -23,8 +23,13 @@ def load_dataset(
 
 def load_tables(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Read demand and weather as `make data` saved them."""
-    folder = config.interim
-    return pd.read_parquet(folder / "demand.parquet"), pd.read_parquet(folder / "weather.parquet")
+    demand = pd.read_parquet(config.interim / "demand.parquet")
+    return demand, load_weather_table(config)
+
+
+def load_weather_table(config: Config) -> pd.DataFrame:
+    """Read the saved weather with the forecasts that these settings ask for."""
+    return pd.read_parquet(config.interim / f"{WEATHER_TABLES[config.weather.forecasts]}.parquet")
 
 
 def make_dataset(

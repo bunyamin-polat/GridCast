@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from gridcast.adapters.registry import RANGE_FILE, Registry
+from gridcast.adapters.registry import RANGE_FILE, WEATHER_TAG, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.gate import Check
@@ -93,6 +93,7 @@ def run_training(config: Config) -> None:
             "data": fingerprint(*load_tables(config)),
             "trained_until": config.split.test.end.isoformat(),
             "gate": "passed" if passed else "failed",
+            WEATHER_TAG: config.weather.forecasts,
         },
         files=[report, *config.sources, list_raw_files(config), range_file],
         model=model if passed else None,

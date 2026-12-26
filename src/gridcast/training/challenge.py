@@ -23,12 +23,18 @@ class Challenge:
 
 
 def compare_with_champion(
-    dataset: pd.DataFrame, champion: Model, last: date, config: Config
+    dataset: pd.DataFrame,
+    champion: Model,
+    last: date,
+    config: Config,
+    champion_dataset: pd.DataFrame | None = None,
 ) -> Challenge:
     """Compare both models week by week on the newest days, up to and including `last`.
 
     Before each week, the challenger is trained again on everything up to 48 hours before it. The
     champion stays as it is. This shows what we want to know: does training on newer data help?
+
+    `champion_dataset` has the same hours, for a champion that was trained with other weather.
     """
     window = config.retraining.window_days
     first = last - timedelta(days=window - 1)
@@ -39,11 +45,16 @@ def compare_with_champion(
     )
 
     challenger = run_backtest(lambda: model_from_config(config), dataset, blocks)
-    return _judge(dataset, champion, challenger, config)
+    return _judge(dataset, champion, challenger, config, champion_dataset)
 
 
 def compare_setups(
-    dataset: pd.DataFrame, champion: Model, trained_until: date, first: date, config: Config
+    dataset: pd.DataFrame,
+    champion: Model,
+    trained_until: date,
+    first: date,
+    config: Config,
+    champion_dataset: pd.DataFrame | None = None,
 ) -> tuple[Model, Challenge]:
     """Train the current settings on the same period as the champion, and compare both.
 
@@ -54,17 +65,24 @@ def compare_setups(
     model = model_from_config(config)
     fit(model, dataset[day <= trained_until])
     challenger = predict(model, dataset[day >= first])
-    return model, _judge(dataset, champion, challenger, config)
+    return model, _judge(dataset, champion, challenger, config, champion_dataset)
 
 
 def _judge(
-    dataset: pd.DataFrame, champion: Model, challenger: pd.Series, config: Config
+    dataset: pd.DataFrame,
+    champion: Model,
+    challenger: pd.Series,
+    config: Config,
+    champion_dataset: pd.DataFrame | None,
 ) -> Challenge:
     """Score both models and the naive forecast on the same hours."""
     scored = dataset.loc[challenger.index]
+    seen = scored if champion_dataset is None else champion_dataset.loc[challenger.index]
+    if not seen["time"].equals(scored["time"]):
+        raise ValueError("both models must forecast the same hours")
     forecasts = {
         "naive": predict(make_model("naive", {}, config.models.seed), scored),
-        "champion": predict(champion, scored),
+        "champion": predict(champion, seen),
         "challenger": challenger,
     }
     scores = score_forecasts(

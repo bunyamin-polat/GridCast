@@ -84,11 +84,23 @@ class Point(_Settings):
     longitude: float = Field(ge=-180, le=180)
 
 
+# Which forecast of each hour a model gets, and the table with it. "newest" is the newest one that
+# is published at 10:00. The models in use must keep the choice they were trained with.
+WeatherChoice = Literal["two_days_before", "newest"]
+WEATHER_TABLES: dict[WeatherChoice, str] = {
+    "two_days_before": "weather",
+    "newest": "weather_newest",
+}
+
+
 class Weather(Point):
     """The main point of a region, and more points for a region with different climates."""
 
     other_points: dict[str, Point] = {}
     model: str
+    forecasts: WeatherChoice
+    # How many hours after its start a run of the weather model is published completely.
+    published_after_hours: float = Field(gt=0, lt=24)
     period: Period
     complete_from: date
     max_missing_share: float = Field(ge=0, le=1)
@@ -220,6 +232,11 @@ class Config(_Settings):
     def raw_weather(self) -> Path:
         """The folder with the downloaded weather of this region."""
         return self.paths.raw / "weather" / self.region.key
+
+    def with_weather(self, choice: WeatherChoice) -> Self:
+        """Return the same settings with the other choice of weather forecasts."""
+        weather = Weather(**(self.weather.model_dump() | {"forecasts": choice}))
+        return self.model_copy(update={"weather": weather})
 
     @property
     def interim(self) -> Path:

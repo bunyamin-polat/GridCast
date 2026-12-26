@@ -12,6 +12,7 @@ Short notes on why things are built this way. Each one says what we decided, why
 | 7 | [Forecasting Zurich with data that is a week late](0007-zurich-with-late-data.md) |
 | 11 | [Sunlight as a model input](0011-sunlight-for-solar-panels.md) |
 | 13 | [New York demand from the grid operator](0013-new-york-demand-from-the-grid-operator.md) |
+| 25 | [The newest weather forecast at 10:00](0025-the-newest-weather-at-10.md) |
 
 ## Models
 
