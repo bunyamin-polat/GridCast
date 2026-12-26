@@ -36,7 +36,7 @@ make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
 make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200) and Grafana (localhost:3000)
 make train   # train the final model, test it, run the quality gate and record it
-make promote # put the model that passed the gate in use
+make promote # put the model that passed the gate in use, and forecast tomorrow with it
 make forecast # forecast tomorrow and store it in Postgres
 make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
@@ -91,7 +91,7 @@ See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by
 
 It also knows how much sunlight is expected, because solar panels on roofs lower the demand on sunny days. This lowered the error on the 2025 validation period again, from 541 to 510 MWh ([decision 11](docs/adr/0011-sunlight-for-solar-panels.md)).
 
-The next version has two steps: a linear model learns how much demand rises per degree, and XGBoost learns the rest. Its forecast keeps rising on days that are hotter than any it has seen. In a test of such a heat wave, this lowered the error from 818 to 755 MWh. The error on all of 2025 went from 510 to 487 MWh, and on 2-24 December 2026 from 395 to 356 MWh ([decision 12](docs/adr/0012-linear-model-before-xgboost.md)). The table above is from the first version, because the final test is only used once.
+The version in use since 26 December 2026 has two steps: a linear model learns how much demand rises per degree, and XGBoost learns the rest. Its forecast keeps rising on days that are hotter than any it has seen. In a test of such a heat wave, this lowered the error from 818 to 755 MWh. The error on all of 2025 went from 510 to 487 MWh, and on 2-24 December 2026 from 395 to 356 MWh ([decision 12](docs/adr/0012-linear-model-before-xgboost.md)). The table above is from the first version, because the final test is only used once.
 
 ### Zurich
 

@@ -14,7 +14,7 @@ Start with the dashboard: http://localhost:3000/d/gridcast. The box "Problems" o
 
 You get one reminder per day while a problem lasts, and a message when it is solved.
 
-**A new model is worse than expected?** Run `make rollback REGION=...`. The API uses the old model again within about a minute.
+**A new model is worse than expected?** Run `make rollback REGION=...`. It also forecasts tomorrow again. The API uses the old model within about a minute.
 
 ## Alerts on your phone
 

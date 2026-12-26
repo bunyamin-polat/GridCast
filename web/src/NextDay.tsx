@@ -31,7 +31,7 @@ export function NextDay({ region, forecast, isToday, performance }: Props) {
           )}
         </div>
 
-        <DayChart forecast={forecast} peak={peak} week={performance?.last_week ?? []} />
+        <DayChart place={text.weatherIn} forecast={forecast} peak={peak} week={performance?.last_week ?? []} />
 
         <dl className="facts">
           <Fact name="Whole day" value={number(mean * values.length)} unit="MWh">
@@ -84,7 +84,9 @@ function usualDay(week: KnownHour[], forecast: Forecast): number[] | null {
 
 const [TOP, BOTTOM, LEFT, RIGHT, HEIGHT] = [96, 34, 58, 8, 420]
 
-function DayChart({ forecast, peak, week }: { forecast: Forecast; peak: number; week: KnownHour[] }) {
+type DayChartProps = { place: string; forecast: Forecast; peak: number; week: KnownHour[] }
+
+function DayChart({ place, forecast, peak, week }: DayChartProps) {
   const [frame, width] = useWidth()
   const [chosen, setChosen] = useState<number | null>(null)
   const { hours } = forecast
@@ -182,8 +184,8 @@ function DayChart({ forecast, peak, week }: { forecast: Forecast; peak: number; 
       <Temperatures hours={hours} every={every} width={width} x={x} />
       {hours.some((hour) => hour.temperature_c !== null) && (
         <p className="hint">
-          Temperature: forecast of the American weather service NOAA (GFS model), through{' '}
-          <a href="https://open-meteo.com/">Open-Meteo</a>. Our forecast uses the same values.
+          Temperature {place}, forecast about two days earlier by the American weather service NOAA (GFS
+          model), through <a href="https://open-meteo.com/">Open-Meteo</a>. Our forecast uses the same values.
         </p>
       )}
     </figure>
