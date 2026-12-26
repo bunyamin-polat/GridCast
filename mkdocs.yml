@@ -1,3 +1,4 @@
+# Zensical builds the website. It is made by the team of Material for MkDocs and reads the same file.
 site_name: GridCast
 site_description: Tomorrow's electricity demand, hour by hour, for New York State and the city of Zurich.
 site_url: https://bunyamin-polat.github.io/GridCast/
@@ -6,7 +7,7 @@ repo_name: bunyamin-polat/GridCast
 edit_uri: ""
 
 theme:
-  name: material
+  variant: classic
   logo: images/logo.svg
   favicon: images/logo.svg
   font: false # the fonts of the reader's computer, nothing is loaded from other websites
@@ -41,10 +42,12 @@ exclude_docs: |
   !/adr/*.md
   !/reference/*.md
 
-# With `--strict`, a broken link or a page that is not in the list below stops the build.
+# With `--strict`, a broken link stops the build. tests/unit/test_website.py checks the list of
+# pages below, because Zensical does not.
 validation:
-  nav: {omitted_files: warn, not_found: warn, absolute_links: warn}
-  links: {not_found: warn, anchors: warn, absolute_links: warn, unrecognized_links: warn}
+  invalid_links: true
+  invalid_link_anchors: true
+  unresolved_references: true
 
 markdown_extensions:
   - admonition
@@ -56,8 +59,8 @@ markdown_extensions:
   - pymdownx.highlight: {anchor_linenums: true}
   - pymdownx.superfences
   - pymdownx.emoji:
-      emoji_index: !!python/name:material.extensions.emoji.twemoji
-      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
 
 plugins:
   - search
@@ -108,6 +111,7 @@ nav:
       - adr/0023-a-website-from-the-code.md
       - adr/0024-dbt-for-the-views.md
       - adr/0025-the-newest-weather-at-10.md
+      - adr/0026-zensical-builds-the-website.md
   - Code:
       - reference/index.md
       - core: reference/core.md

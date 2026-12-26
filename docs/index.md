@@ -1,5 +1,7 @@
 ---
-hide: [navigation, toc]
+hide:
+  - navigation
+  - toc
 title: Home
 ---
 
