@@ -54,7 +54,7 @@ export function HowItWorks({ region }: { region: string }) {
           </div>
           <p className="links">
             <a href={CODE}>Code and decisions on GitHub</a>
-            <a href={`${CODE}/blob/main/notebooks/02_results.ipynb`}>Test results in detail</a>
+            <a href={`${CODE}/blob/main/notebooks/02_results.ipynb`}>What the model looks at</a>
             <a href="/docs">Use the API yourself</a>
           </p>
         </div>

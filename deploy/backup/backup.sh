@@ -4,8 +4,8 @@ source "$(dirname "$0")/common.sh"
 
 mkdir -p "$BACKUP_DIR"
 if [ "$(df -P "$BACKUP_DIR" | awk 'END {print $1}')" = "$(df -P . | awk 'END {print $1}')" ]; then
-  echo "WARNING: $BACKUP_DIR is on the same disk as the project. When that disk breaks, both are gone." >&2
-  echo "Set BACKUP_DIR in .env to a folder on another disk or in a cloud drive." >&2
+  echo "WARNING: $BACKUP_DIR is on the same disk as the project. That is only safe when a cloud" >&2
+  echo "drive copies this folder. Otherwise, set BACKUP_DIR in .env to a folder on another disk." >&2
 fi
 
 name=$(date -u +%Y%m%dT%H%M%SZ)
