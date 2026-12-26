@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 # Two full weeks, so every weekday counts twice.
 MIN_DAYS_FOR_SETUPS = 14
 
+# The two kinds of competition, as they are written in MLflow.
+NEW_DATA, NEW_SETUP = "new data", "new setup"
+
 
 def run_retraining(config: Config) -> None:
     """Check the model in use on new data. With enough new days, let a new model compete.
@@ -56,24 +59,13 @@ def run_retraining(config: Config) -> None:
 
     challenge = compare_with_champion(dataset, champion.model, last, config)
     logger.info("results on the newest weeks\n%s", format_scores(challenge.scores))
-    passed = report_checks(challenge.checks)
-    if not passed:
-        logger.info("decision: keep model version %s", champion.version)
-        return
-
-    model = fit(model_from_config(config), dataset)
-    if not report_checks(check_weather_response(model, config)):
-        logger.info("decision: keep model version %s", champion.version)
-        return
-
-    version = register(
-        config, registry, champion, model, challenge, dataset, fingerprint(demand, weather), last
-    )
-    logger.info(
-        "decision: version %s is at least as good as the model in use. Look at the results, then "
-        "use `make promote` to put it in use",
-        version,
-    )
+    model = None
+    if report_checks(challenge.checks):
+        model = fit(model_from_config(config), dataset)
+        if not report_checks(check_weather_response(model, config)):
+            model = None
+    data = fingerprint(demand, weather)
+    record_competition(NEW_DATA, config, champion, model, challenge, dataset, data, last)
 
 
 def run_setup_challenge(config: Config) -> None:
@@ -82,7 +74,6 @@ def run_setup_challenge(config: Config) -> None:
     Both models are trained on the same period. If the new setup passes the quality gate and is
     at least as good, exactly the compared model becomes the challenger.
     """
-    registry = Registry(config.registry)
     champion = load_champion(config)
     first = first_fair_day(champion, config.features.safe_lag_hours)
     trained_until = date.fromisoformat(champion.tags["trained_until"])
@@ -97,11 +88,9 @@ def run_setup_challenge(config: Config) -> None:
     model, challenge = compare_setups(dataset, champion.model, trained_until, first, config)
     logger.info("results from %s to %s\n%s", first, last, format_scores(challenge.scores))
     if not report_checks([*challenge.checks, *check_weather_response(model, config)]):
-        logger.info("decision: keep model version %s", champion.version)
-        return
+        model = None
     data = fingerprint(demand, weather)
-    version = register(config, registry, champion, model, challenge, dataset, data, trained_until)
-    logger.info("decision: version %s passed. Use `make promote` to put it in use", version)
+    record_competition(NEW_SETUP, config, champion, model, challenge, dataset, data, trained_until)
 
 
 def run_shadow_training(config: Config) -> None:
@@ -137,22 +126,26 @@ def run_shadow_training(config: Config) -> None:
     logger.info("version %s (%s) forecasts in the background from now on", version, name)
 
 
-def register(
+def record_competition(
+    kind: str,
     config: Config,
-    registry: Registry,
     champion: RegisteredModel,
-    model: Model,
+    model: Model | None,
     challenge: Challenge,
     dataset: pd.DataFrame,
     data: str,
     trained_until: date,
-) -> str | None:
-    """Store a model that passed the gate as the new challenger, with its results."""
+) -> None:
+    """Store the results in MLflow, also when the new model has lost (`model` is None).
+
+    A model that passed every check becomes the challenger.
+    """
     report = config.reports / "retraining.csv"
     report.parent.mkdir(parents=True, exist_ok=True)
     challenge.scores.to_csv(report, index=False)
     name = config.models.final
-    return registry.record(
+    registry = Registry(config.registry)
+    version = registry.record(
         parameters={"model": name, **config.models.parameters[name]},
         metrics={
             **name_metrics(challenge.scores, "challenger", "recent"),
@@ -164,12 +157,22 @@ def register(
             "code": code_version(),
             "data": data,
             "trained_until": trained_until.isoformat(),
-            "gate": "passed",
+            "gate": "failed" if model is None else "passed",
+            "competition": kind,
+            "competed_on": today(config).isoformat(),
         },
         files=[report, *config.sources],
         model=model,
-        example=select_inputs(model, dataset).dropna().head(5),
+        example=None if model is None else select_inputs(model, dataset).dropna().head(5),
     )
+    if version is None:
+        logger.info("decision: keep model version %s", champion.version)
+    else:
+        logger.info(
+            "decision: version %s is at least as good as the model in use. Look at the results,"
+            " then use `make promote` to put it in use",
+            version,
+        )
 
 
 def needs_new_model(config: Config) -> bool:
@@ -191,6 +194,14 @@ def needs_new_model(config: Config) -> bool:
     error = recent["model_error"]
     if error <= limit and error <= recent["naive_error"]:
         return False
+    newest = registry.find_newest_run({"region": config.region.key, "competition": NEW_DATA})
+    if newest is not None:
+        next_day = date.fromisoformat(newest["competed_on"]) + timedelta(
+            days=config.retraining.wait_days
+        )
+        if today(config) < next_day:
+            logger.info("the error is still high. The next competition can start on %s", next_day)
+            return False
     logger.warning(
         "the error of the last %d days is %.1f, expected were %.1f. A new model competes now",
         window,

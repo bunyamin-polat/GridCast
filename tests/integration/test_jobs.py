@@ -11,6 +11,7 @@ from gridcast.adapters.forecast_store import open_store
 from gridcast.core.calendar import hours_in_days
 from gridcast.jobs import sources
 from gridcast.jobs.forecasting import run_backfill, run_comparison, run_forecast
+from gridcast.jobs.retraining import needs_new_model, run_retraining
 
 BOTH_REGIONS = pytest.mark.parametrize("region", ["new_york", "zurich"])
 MakeWorld = Callable[[str, date], Any]
@@ -166,3 +167,23 @@ def test_without_forecasts_there_is_nothing_to_compare(
     run_comparison(world.config)
 
     assert "no forecasts" in caplog.text
+
+
+def test_after_a_lost_competition_the_next_one_waits_a_week(make_world: MakeWorld) -> None:
+    """Demand has changed, so the errors are high every day. No new model can pass this gate."""
+    world = make_world("new_york", date(2026, 11, 5))
+    impossible = world.config.gate.model_copy(update={"min_improvement": 0.99})
+    world.config = world.config.model_copy(update={"gate": impossible})
+    world.train_champion()
+    run_backfill(world.config)
+    run_comparison(world.config)
+    assert needs_new_model(world.config)
+
+    run_retraining(world.config)
+
+    assert world.registry.find("challenger") is None
+    answers = []
+    for _ in range(8):
+        answers.append(needs_new_model(world.config))
+        world.now += timedelta(days=1)
+    assert answers == [False] * 7 + [True]
