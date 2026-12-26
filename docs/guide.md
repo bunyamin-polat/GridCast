@@ -20,6 +20,8 @@ make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
 make challenge # compare changed features or settings with the model in use
 make shadow   # let a second model forecast in the background
+make views    # build the views in Postgres with dbt (`make up` does this too)
+make test-views # check these views and the stored data
 make backup   # save forecasts, models and raw data, see the runbook
 make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000

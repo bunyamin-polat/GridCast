@@ -52,6 +52,10 @@ testpaths = ["tests/unit", "tests/data", "tests/model"]
 addopts = "-q --strict-markers --import-mode=importlib"
 
 [dependency-groups]
+dbt = [
+    "dbt-core>=1.12,<2",
+    "dbt-postgres>=1.11",
+]
 dev = [
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",

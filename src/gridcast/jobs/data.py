@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.storage import newest_versions
 from gridcast.config import Config
 from gridcast.jobs.sources import load_demand, load_weather, open_client
@@ -43,6 +44,12 @@ def newest_raw_files(config: Config) -> list[str]:
     """Return the newest raw files of demand and weather."""
     demand = config.paths.raw / config.demand.source
     return [*newest_versions(demand), *newest_versions(config.raw_weather)]
+
+
+def run_tables(config: Config) -> None:
+    """Create the tables in Postgres. After that, dbt can build the views on top of them."""
+    with open_store(config.region.key, **config.database.model_dump()):
+        logger.info("the tables are ready")
 
 
 def save_table(table: pd.DataFrame, name: str, config: Config) -> None:

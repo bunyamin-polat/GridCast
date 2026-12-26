@@ -106,6 +106,7 @@ nav:
       - adr/0021-a-range-around-the-forecast.md
       - adr/0022-the-whole-project-on-one-server.md
       - adr/0023-a-website-from-the-code.md
+      - adr/0024-dbt-for-the-views.md
   - Code:
       - reference/index.md
       - core: reference/core.md
@@ -115,3 +116,4 @@ nav:
       - jobs: reference/jobs.md
       - serving: reference/serving.md
       - settings and logs: reference/config.md
+      - tables in Postgres: reference/tables.md

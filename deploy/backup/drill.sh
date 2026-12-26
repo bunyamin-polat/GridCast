@@ -6,14 +6,6 @@ source "$(dirname "$0")/common.sh"
 count() { compose exec -T postgres sh -c 'psql --username "$POSTGRES_USER" --dbname gridcast -At' \
   < deploy/backup/count.sql; }
 
-# The first job normally creates the tables.
-uv run --env-file .env python - <<'PYTHON'
-from gridcast.adapters.forecast_store import open_store
-from gridcast.config import load_config
-
-with open_store("new_york", **load_config("new_york").database.model_dump()):
-    pass
-PYTHON
 make drill
 before=$(count)
 echo "$before"

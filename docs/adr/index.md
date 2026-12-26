@@ -39,3 +39,4 @@ Short notes on why things are built this way. Each one says what we decided, why
 | 19 | [A real forecast never changes](0019-a-real-forecast-never-changes.md) |
 | 22 | [The whole project on one server in AWS](0022-the-whole-project-on-one-server.md) |
 | 23 | [A website made from the code](0023-a-website-from-the-code.md) |
+| 24 | [dbt for the views in Postgres](0024-dbt-for-the-views.md) |

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest backtest-all search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down docs docs-open check-cloud cloud-up cloud-log cloud-open cloud-down
+.PHONY: help setup lint format test check data backtest backtest-all search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down views test-views docs docs-open check-cloud cloud-up cloud-log cloud-open cloud-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -22,7 +22,7 @@ test:  ## Run the fast tests
 	uv run pytest
 
 test-integration: up  ## Run the tests that need Postgres
-	uv run --env-file .env pytest tests/integration
+	uv run --env-file .env --group dbt pytest tests/integration
 
 check: lint test  ## Run lint and tests of the Python code
 
@@ -54,6 +54,17 @@ up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://loc
 	@mkdir -p data/interim
 	$(COMPOSE) up --detach --wait
 	$(COMPOSE) exec -T postgres sh < deploy/compose/postgres/create-reader.sh
+	$(MAKE) views
+
+DBT := uv run --env-file .env --group dbt dbt
+DBT_FOLDERS := --project-dir dbt --profiles-dir dbt
+
+views: .env  ## Create the tables, and the views on top of them with dbt (part of `make up`)
+	uv run --env-file .env python -m gridcast.cli tables
+	$(DBT) run --quiet $(DBT_FOLDERS)
+
+test-views: .env  ## Check the SQL of the views with small examples, and the stored data with rules
+	$(DBT) test $(DBT_FOLDERS)
 
 backup: .env  ## Save forecasts, models and raw data to BACKUP_DIR (see .env)
 	deploy/backup/backup.sh
@@ -136,6 +147,10 @@ MKDOCS := NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs
 docs:  ## Build the website from docs/ and the code. A broken link is an error
 	@# Not with --quiet: it hides the warnings, and then --strict does not see them.
 	$(MKDOCS) build --strict
+	@# The description of the tables comes from dbt. This needs no database.
+	uv run --group dbt dbt parse --quiet $(DBT_FOLDERS)
+	uv run --group dbt dbt docs generate --quiet --static --empty-catalog --no-compile $(DBT_FOLDERS)
+	@mkdir -p site/tables && cp dbt/target/static_index.html site/tables/index.html
 
 docs-open:  ## Show the website on http://localhost:8001 while you change it
 	$(MKDOCS) serve --dev-addr localhost:8001

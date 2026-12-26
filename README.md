@@ -80,7 +80,7 @@ The model for New York has two steps: a linear model learns how much demand rise
 | Part | Tools |
 |---|---|
 | **Model** | XGBoost · scikit-learn · pandas · Pandera · Ray |
-| **Models and jobs** | MLflow · Prefect · Postgres |
+| **Models and jobs** | MLflow · Prefect · Postgres · dbt |
 | **Web** | FastAPI · React · TypeScript |
 | **Watching** | Grafana · Loki · Prometheus · Telegram |
 | **Running** | Docker Compose · Kubernetes · Terraform · AWS · GitHub Actions |
@@ -119,6 +119,7 @@ src/gridcast/   core: pure logic, no files and no network
                 adapters: everything outside, such as Postgres, MLflow and the data sources
                 training, inference, serving, jobs
 pipelines/      the schedule and the search for better settings
+dbt/            the views in Postgres that show how good the forecasts are
 configs/        shared settings, and one file per region
 web/            the web page
 deploy/         Docker Compose · Kubernetes · AWS · backups
