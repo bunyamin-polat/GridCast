@@ -10,7 +10,7 @@ spec:
   # A new version starts one pod at a time, and an old pod only stops when a new one is ready.
   strategy:
     rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
-  progressDeadlineSeconds: 120
+  progressDeadlineSeconds: 150
   revisionHistoryLimit: 5
   template:
     metadata:
@@ -30,13 +30,13 @@ spec:
             - secretRef: {name: postgres}
           # Loading the models takes a few seconds. The other two checks wait for this one.
           startupProbe:
-            httpGet: {path: /health, port: http}
+            httpGet: {path: /ready, port: http}
             periodSeconds: 2
-            timeoutSeconds: 10
-            failureThreshold: 45
+            timeoutSeconds: 5
+            failureThreshold: 60
           # No answer from the database: this pod gets no requests until it works again.
           readinessProbe:
-            httpGet: {path: /health, port: http}
+            httpGet: {path: /ready, port: http}
             periodSeconds: 5
             timeoutSeconds: 5
           # Only checks the program itself. A new pod would not repair the database.

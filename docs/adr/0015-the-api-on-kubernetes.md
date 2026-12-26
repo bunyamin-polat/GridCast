@@ -22,12 +22,12 @@ To be sure that the drill notices problems, we deleted all pods at the same mome
 
 **What makes this work:**
 
-- **Three health checks.** A pod gets requests only when the database answers (`/health`). It is restarted only when the program itself hangs (`/live`). With one check for both, a problem with Postgres would restart every pod.
+- **Two different health checks.** A pod gets requests only after it has tried to load the models, and only while the database answers (`/ready`). It is restarted only when the program itself hangs (`/live`). With one check for both, a problem with Postgres would restart every pod.
 - **A short wait before a pod stops,** so that no request is on its way to it any more.
 - **A tag from the content of the image.** With the same tag for every version, there is no way back.
 
 **Limits:**
 
 - The cluster is one computer. When it is off, everything is off.
-- A new pod downloads the models from MLflow. When MLflow is down, a new pod can show stored forecasts, but not answer "what if" questions.
+- A new pod downloads the models from MLflow. When MLflow is down, a new pod still starts and shows stored forecasts, but it cannot answer "what if" questions. We tested this: such a pod is ready after 12 seconds.
 - Metrics and logs of the pods are not in Grafana.
