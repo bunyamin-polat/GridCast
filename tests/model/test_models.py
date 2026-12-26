@@ -1,6 +1,5 @@
 from datetime import date
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -10,7 +9,7 @@ from gridcast.config import load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.training.backtest import make_blocks
 from gridcast.training.models import make_model, model_from_config
-from gridcast.training.tune import sample_settings, tune
+from gridcast.training.tune import sample_settings, score_settings
 
 PARAMETERS = {
     "ridge": {"alpha": 0.001},
@@ -120,26 +119,29 @@ def test_unknown_model_is_an_error() -> None:
         make_model("magic", {}, seed=1)
 
 
-def test_tuning_returns_the_best_settings_first() -> None:
-    timezone = ZoneInfo("America/New_York")
-    hours = hours_in_days(date(2025, 1, 1), date(2025, 1, 20), timezone)
-    features, target = make_data(len(hours))
-    dataset = features.assign(time=hours, demand_mwh=target)
-    blocks = make_blocks(date(2025, 1, 1), (date(2025, 1, 11),), date(2025, 1, 20), 48, timezone)
-
-    results = tune("ridge", {"alpha": [0.001, 1e9]}, 2, dataset, blocks, seed=1)
-
-    assert results["alpha"].tolist() == [0.001, 1e9]
-    assert results["mae"].is_monotonic_increasing
-
-
 def test_a_search_changes_only_the_settings_it_tries() -> None:
     config = load_config("new_york", Path(__file__).parents[2] / "configs")
-    [settings] = sample_settings(config.search.space, 1, seed=1)
+    [settings] = sample_settings(config.search["zones"].space, 1, seed=1)
 
-    model = model_from_config(config, config.search.model, settings)
+    model = model_from_config(config, "zones", settings)
 
     used = model.trees.get_params()
     assert {name: used[name] for name in settings} == settings
     assert len(model.zones) == 11
-    assert sample_settings(config.search.space, 1, seed=1) == [settings]
+    assert sample_settings(config.search["zones"].space, 1, seed=1) == [settings]
+
+
+def test_the_error_of_settings_comes_from_the_validation_period() -> None:
+    config = load_config("new_york", Path(__file__).parents[2] / "configs")
+    hours = hours_in_days(date(2025, 1, 1), date(2025, 1, 20), config.timezone)
+    features, target = make_data(len(hours))
+    dataset = features.assign(time=hours, demand_mwh=target)
+    blocks = make_blocks(
+        date(2025, 1, 1), (date(2025, 1, 11),), date(2025, 1, 20), 48, config.timezone
+    )
+
+    good, useless = (
+        score_settings(config, "ridge", {"alpha": alpha}, dataset, blocks) for alpha in (0.001, 1e9)
+    )
+
+    assert good < useless

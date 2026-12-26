@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down
+.PHONY: help setup lint format test check data backtest backtest-all search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -29,16 +29,17 @@ check: lint test  ## Run lint and tests of the Python code
 data:  ## Download demand and weather data and check them
 	uv run python -m gridcast.cli data --region $(REGION)
 
-backtest:  ## Compare the models on the validation period
+backtest:  ## Check the models we use on the validation period
 	uv run python -m gridcast.cli backtest --region $(REGION)
 
-tune:  ## Search for better model settings (about 3 minutes)
-	uv run python -m gridcast.cli tune --region $(REGION)
+backtest-all:  ## The same for every model we have tried
+	uv run python -m gridcast.cli backtest-all --region $(REGION)
 
 CORES ?= 2
+MODEL ?= two_step
 
-search:  ## Try more settings for the model of all zones, several at the same time (about 10 minutes)
-	uv run --group search python pipelines/search.py --region $(REGION) --cores $(CORES)
+search:  ## Try other settings for a model, several at the same time (MODEL=zones takes about 10 minutes)
+	uv run --group search python pipelines/search.py --region $(REGION) --model $(MODEL) --cores $(CORES)
 
 train:  ## Train the final model, test it and run the quality gate
 	uv run python -m gridcast.cli train --region $(REGION)

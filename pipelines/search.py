@@ -44,22 +44,22 @@ def try_settings(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--region", default="new_york")
-    parser.add_argument("--model", help="another model than the one in the settings")
+    parser.add_argument("--model", help="by default the model in use")
     parser.add_argument("--trials", type=int, help="how many settings to try, besides the current")
     parser.add_argument("--cores", type=int, default=2, help="processor cores for each trial")
     arguments = parser.parse_args()
 
     configure_logging()
     config = load_config(arguments.region)
-    if config.search is None:
-        parser.error(f"{arguments.region} has no `search` in its settings")
-
-    model = arguments.model or config.search.model
+    model = arguments.model or config.models.final
+    if model not in config.search:
+        parser.error(f"choose a model from {', '.join(config.search)}")
+    search = config.search[model]
     data = load_validation(config)
     # The settings in use come first, so there is always something to compare with.
-    current = {name: config.models.parameters[model][name] for name in config.search.space}
-    trials = arguments.trials or config.search.trials
-    candidates = [current, *sample_settings(config.search.space, trials, config.models.seed)]
+    current = {name: config.models.parameters[model][name] for name in search.space}
+    trials = arguments.trials or search.trials
+    candidates = [current, *sample_settings(search.space, trials, config.models.seed)]
 
     started = time.monotonic()
     ray.init(log_to_driver=False, logging_level=logging.WARNING)

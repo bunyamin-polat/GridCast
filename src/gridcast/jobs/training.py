@@ -1,4 +1,4 @@
-"""Compares, tunes and trains models, and decides which one is in use."""
+"""Compares and trains models, and decides which one is in use."""
 
 import logging
 import sys
@@ -22,7 +22,6 @@ from gridcast.training.final import (
     train_for_use,
 )
 from gridcast.training.models import model_from_config
-from gridcast.training.tune import tune
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +40,14 @@ def load_validation(config: Config) -> tuple[pd.DataFrame, list[Block]]:
     return dataset, blocks
 
 
-def run_validation(config: Config) -> None:
-    """Compare the models on the validation period."""
+def run_validation(config: Config, all_models: bool = False) -> None:
+    """Check the model in use and the one in the background on the validation period."""
     dataset, blocks = load_validation(config)
+    names = [name for name in (config.models.final, config.models.shadow) if name is not None]
+    if all_models:
+        names = list(config.models.parameters)
     forecasts = {"naive": run_backtest(SeasonalNaive, dataset, blocks)}
-    for name in config.models.parameters:
+    for name in names:
         forecasts[name] = run_backtest(partial(model_from_config, config, name), dataset, blocks)
     scores = score_forecasts(
         dataset,
@@ -57,16 +59,6 @@ def run_validation(config: Config) -> None:
     config.reports.mkdir(parents=True, exist_ok=True)
     scores.to_csv(config.reports / "backtest.csv", index=False)
     logger.info("validation results\n%s", format_scores(scores))
-
-
-def run_tuning(config: Config) -> None:
-    """Search for better settings for each model on the validation period."""
-    dataset, blocks = load_validation(config)
-    config.reports.mkdir(parents=True, exist_ok=True)
-    for name, space in config.tuning.space.items():
-        results = tune(name, space, config.tuning.trials[name], dataset, blocks, config.models.seed)
-        results.to_csv(config.reports / f"tuning_{name}.csv", index=False)
-        logger.info("%s, best five\n%s", name, results.head(5).to_string(index=False))
 
 
 def run_training(config: Config) -> None:

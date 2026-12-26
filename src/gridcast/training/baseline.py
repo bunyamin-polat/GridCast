@@ -5,6 +5,7 @@ from typing import Self
 import pandas as pd
 
 HOURS_PER_WEEK = 168
+LAG = "demand_lag_"
 
 
 class SeasonalNaive:
@@ -20,14 +21,14 @@ class SeasonalNaive:
 
     def predict(self, features: pd.DataFrame) -> pd.Series:
         lags = [
-            int(name.removeprefix("demand_lag_").removesuffix("h"))
+            int(name.removeprefix(LAG).removesuffix("h"))
             for name in features
-            if name.startswith("demand_lag_")
+            if name.startswith(LAG)
         ]
         weeks = sorted(lag for lag in lags if lag % HOURS_PER_WEEK == 0)
         if not weeks:
             raise ValueError("the simple forecast needs demand from one or more whole weeks ago")
-        forecast = features[f"demand_lag_{weeks[0]}h"]
+        forecast = features[f"{LAG}{weeks[0]}h"]
         for lag in weeks[1:]:
-            forecast = forecast.fillna(features[f"demand_lag_{lag}h"])
+            forecast = forecast.fillna(features[f"{LAG}{lag}h"])
         return forecast

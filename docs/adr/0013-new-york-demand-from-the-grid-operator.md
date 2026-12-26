@@ -14,4 +14,4 @@ Status: accepted, 26 December 2026
 
 **The operator's own forecast** comes from NYISO now too. It is the same as the EIA column in every hour we checked. In all 58 months from 2021 to 2025, the file was published between 07:05 and 08:25 on the day before. So it is known at 10:00, although we wrote before that it is published later. We still do not use it as a model input, only to compare.
 
-**Cost:** NYISO does not give an open licence for its website, while EIA data is free of any rights. We name the source and show numbers that EIA publishes as well. The code for EIA stays as a way back, but it is not ready to use: it has no zones, it needs the second forecast at 10:50 again, and it still asks for the file of the next half-year on 30 June and 31 December.
+**Cost:** NYISO does not give an open licence for its website, while EIA data is free of any rights. We name the source and show numbers that EIA publishes as well. First the code for EIA stayed as a way back. It was not ready to use, so we removed it on 26 December 2026. It is in the history of the repository (`src/gridcast/adapters/eia.py`).

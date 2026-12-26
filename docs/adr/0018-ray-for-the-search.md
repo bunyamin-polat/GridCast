@@ -2,7 +2,7 @@
 
 Status: accepted, 26 December 2026
 
-**Decision:** `make search` tries many settings of one model with Ray, several at the same time. The same file also runs in the Kubernetes cluster: `make cluster-search` starts a RayJob with KubeRay. Everything else, such as the daily jobs and the training, stays without Ray.
+**Decision:** `make search` tries many settings of one model with Ray, several at the same time. The same file also runs in the Kubernetes cluster: `make cluster-search` starts a RayJob with KubeRay. It also replaced `make tune`, which tried one after the other: `make search MODEL=xgboost`. Everything else, such as the daily jobs and the training, stays without Ray.
 
 **Why:** one trial of the model for all zones takes about a minute, and a search needs many trials. They do not depend on each other, so they can run side by side.
 

@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import httpx
 import pandas as pd
 
-from gridcast.adapters import eia, nyiso
+from gridcast.adapters import nyiso
 from gridcast.adapters.ewz import download_city_use, read_city_use
 from gridcast.adapters.weather import COLUMNS, FEWER_COLUMNS, download_weather, read_weather
 from gridcast.config import Config, Point
@@ -46,17 +46,12 @@ def _read_source(
     if settings.source == "ewz":
         return read_city_use(download_city_use(client, folder, allow_saved)), None
 
-    if settings.source == "nyiso":
-        demand_files, operator_files = (
-            nyiso.download_months(client, folder, kind, first, last, allow_saved)
-            for kind in (nyiso.DEMAND, nyiso.OPERATOR_FORECAST)
-        )
-        demand = nyiso.read_demand(demand_files, settings.zones)
-        operator = nyiso.read_operator_forecast(operator_files, config.timezone)
-    else:
-        paths = eia.download_demand(client, folder, settings.region, first, last, allow_saved)
-        demand = eia.read_demand(paths, settings.region)
-        operator = eia.read_operator_forecast(paths, settings.region)
+    demand_files, operator_files = (
+        nyiso.download_months(client, folder, kind, first, last, allow_saved)
+        for kind in (nyiso.DEMAND, nyiso.OPERATOR_FORECAST)
+    )
+    demand = nyiso.read_demand(demand_files, settings.zones)
+    operator = nyiso.read_operator_forecast(operator_files, config.timezone)
     limits = settings.plausible_mwh
     known = operator["operator_mwh"].between(limits.min, limits.max)
     wanted = operator["time"].isin(hours_in_days(first, last, config.timezone))

@@ -65,9 +65,7 @@ class PlausibleRange(_Settings):
 
 
 class Demand(_Settings):
-    source: Literal["nyiso", "eia", "ewz"]
-    # The name of the region in a source that has several.
-    region: str | None = None
+    source: Literal["nyiso", "ewz"]
     # Our name for each zone of the region, and its name in the source.
     zones: dict[str, str] = {}
     # How many hours after its start an hour is published, in the slowest normal case.
@@ -105,15 +103,9 @@ class Models(_Settings):
     parameters: dict[str, dict[str, float | int]]
 
 
-class Tuning(_Settings):
-    trials: dict[str, int]
-    space: dict[str, dict[str, list[float | int]]]
-
-
 class Search(_Settings):
-    """A longer search for the settings of one model, with several trials at the same time."""
+    """Which settings of a model to try, and how many random combinations of them."""
 
-    model: str
     trials: int = Field(ge=1)
     space: dict[str, list[float | int]]
 
@@ -185,8 +177,7 @@ class Config(_Settings):
     features: FeatureSettings
     backtest: Backtest
     models: Models
-    tuning: Tuning
-    search: Search | None = None
+    search: dict[str, Search]
     evaluation: Evaluation
     gate: Gate
     retraining: Retraining

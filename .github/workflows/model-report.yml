@@ -8,7 +8,6 @@ on:
     paths:
       - src/gridcast/core/**
       - src/gridcast/training/**
-      - src/gridcast/adapters/eia.py
       - src/gridcast/adapters/nyiso.py
       - src/gridcast/adapters/weather.py
       - configs/base.yaml

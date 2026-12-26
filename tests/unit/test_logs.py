@@ -35,7 +35,7 @@ def lines(monkeypatch: pytest.MonkeyPatch) -> Lines:
 
 def test_every_message_in_a_job_names_the_job_and_the_region(lines: Lines) -> None:
     def job(_: Config) -> None:
-        logging.getLogger("gridcast.adapters.eia").warning("%d hours are late", 24)
+        logging.getLogger("gridcast.adapters.nyiso").warning("%d hours are late", 24)
 
     run_job("forecast", job, CONFIG)
 
