@@ -22,10 +22,11 @@ from gridcast.adapters.registry import RegisteredModel
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.features import change_temperature
-from gridcast.serving.current_model import CurrentModel
+from gridcast.serving.current_model import CurrentModel, NoModelError
 from gridcast.serving.metrics import add_metrics
 from gridcast.serving.recent_answers import RecentAnswers
 from gridcast.serving.schemas import (
+    Day,
     DayForecastResponse,
     HealthResponse,
     HistoryResponse,
@@ -69,9 +70,9 @@ def create_app(
     def load_all_models() -> None:
         for key, service in regions.items():
             try:
-                service.model.get()
-            except Exception:  # stored forecasts work without a model
-                logger.exception("no model is available for %s", key)
+                service.model.get(wait=True)
+            except NoModelError:  # stored forecasts work without a model
+                logger.warning("no model is available for %s", key)
         models_were_tried.set()
 
     def database_works() -> bool:
@@ -140,7 +141,7 @@ def create_app(
     @app.get("/forecast", response_model=DayForecastResponse)
     def read_forecast(
         date: Annotated[
-            dt.date | None, Query(description="Local day in the region. Tomorrow when left out.")
+            Day | None, Query(description="Local day in the region. Tomorrow when left out.")
         ] = None,
         region: str = DEFAULT_REGION,
     ) -> Response:
@@ -288,8 +289,7 @@ def create_app(
         for key, service in regions.items():
             try:
                 models[key] = service.model.get().version
-            except Exception:
-                logger.exception("no model is available for %s", key)
+            except NoModelError:
                 models[key] = None
         if not database:
             response.status_code = 503
@@ -304,8 +304,7 @@ def create_app(
     def load_model(service: RegionService) -> RegisteredModel:
         try:
             return service.model.get()
-        except Exception as error:
-            logger.exception("no model is available")
-            raise HTTPException(503, "no model is available") from error
+        except NoModelError as error:
+            raise HTTPException(503, str(error)) from error
 
     return app

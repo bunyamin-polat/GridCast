@@ -10,8 +10,16 @@ from gridcast.adapters.registry import RegisteredModel
 logger = logging.getLogger(__name__)
 
 
+class NoModelError(Exception):
+    """No model could be loaded so far."""
+
+
 class CurrentModel:
-    """Looks for a newer model from time to time, so a rollback needs no restart."""
+    """Looks for a newer model from time to time, so a rollback needs no restart.
+
+    One request does the loading. The others never wait for it, because all requests share the
+    same threads: enough waiting ones would also stop the requests that need no model.
+    """
 
     def __init__(
         self,
@@ -24,31 +32,33 @@ class CurrentModel:
         self._clock = clock
         self._lock = threading.Lock()
         self._model: RegisteredModel | None = None
-        self._checked_at = 0.0
+        self._checked_at: float | None = None
 
-    def get(self) -> RegisteredModel:
-        """Return the model in use. Raises when no model was ever loaded."""
-        if self._model is None:
-            with self._lock:
-                if self._model is None:
-                    self._refresh()
-            return self._model
+    def get(self, wait: bool = False) -> RegisteredModel:
+        """Return the model in use. Raises NoModelError when there is none.
 
-        # One request does the check. The others go on with the model they have.
-        is_old = self._clock() - self._checked_at > self._refresh_seconds
-        if is_old and self._lock.acquire(blocking=False):
+        With `wait`, it also waits for a load that is already running. Only use this when the
+        program starts.
+        """
+        if self._lock.acquire(blocking=wait):
             try:
-                self._refresh()
-            except Exception:  # an old model is better than none
-                logger.exception("could not check for a newer model")
+                self._refresh_if_old()
             finally:
-                self._checked_at = self._clock()
                 self._lock.release()
+        if self._model is None:
+            raise NoModelError("no model is available")
         return self._model
 
-    def _refresh(self) -> None:
-        model = self._load()
-        if self._model is None or model.version != self._model.version:
-            logger.info("using model version %s", model.version)
-        self._model = model
+    def _refresh_if_old(self) -> None:
+        """A failed load also counts, so it is not repeated for every request."""
+        now = self._clock()
+        if self._checked_at is not None and now - self._checked_at <= self._refresh_seconds:
+            return
+        try:
+            model = self._load()
+            if self._model is None or model.version != self._model.version:
+                logger.info("using model version %s", model.version)
+            self._model = model
+        except Exception:  # an old model is better than none
+            logger.exception("could not load the model in use")
         self._checked_at = self._clock()

@@ -1,9 +1,12 @@
 """What the API accepts and returns."""
 
 import datetime as dt
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# Days far away cannot be turned into hours in UTC.
+Day = Annotated[dt.date, Field(ge=dt.date(2000, 1, 1), le=dt.date(2100, 1, 1))]
 
 
 class RegionResponse(BaseModel):
@@ -58,7 +61,7 @@ class ScenarioRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     region: str = "new_york"
-    date: dt.date
+    date: Day
     temperature_change_c: float = Field(
         ge=-15, le=15, description="How much warmer (or colder, below zero) the whole day is"
     )

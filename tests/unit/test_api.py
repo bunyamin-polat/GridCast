@@ -1,4 +1,5 @@
 import datetime as dt
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -16,7 +17,7 @@ from gridcast.adapters.registry import RegisteredModel
 from gridcast.config import load_config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.serving.app import RegionService, create_app
-from gridcast.serving.current_model import CurrentModel
+from gridcast.serving.current_model import CurrentModel, NoModelError
 from gridcast.serving.recent_answers import RecentAnswers
 
 CONFIG = load_config("new_york", Path(__file__).parents[2] / "configs")
@@ -145,6 +146,15 @@ def test_day_without_a_forecast_is_not_found() -> None:
     assert client.post("/scenario", json=scenario).status_code == 404
 
 
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31"])
+def test_impossible_days_are_rejected(day: str) -> None:
+    client = make_client(FakeStore(), CoolingModel())
+
+    assert client.get("/forecast", params={"date": day}).status_code == 422
+    scenario = {"date": day, "temperature_change_c": 5}
+    assert client.post("/scenario", json=scenario).status_code == 422
+
+
 def test_scenario_asks_the_model_again() -> None:
     client = make_client(FakeStore(), CoolingModel())
 
@@ -224,6 +234,49 @@ def test_new_model_is_used_after_the_refresh_time() -> None:
         seen.append(model.get().version)
 
     assert seen == ["1", "1", "2", "2"]
+
+
+def test_requests_never_wait_for_a_model_that_somebody_else_loads() -> None:
+    """All requests share the same threads. Waiting ones would also stop `/forecast`."""
+    loading, may_go_on = threading.Event(), threading.Event()
+
+    def load() -> RegisteredModel:
+        loading.set()
+        may_go_on.wait(timeout=10)
+        return RegisteredModel("1", {}, None)
+
+    model = CurrentModel(load, refresh_seconds=60)
+    first = threading.Thread(target=model.get)
+    first.start()
+    loading.wait(timeout=10)
+
+    with pytest.raises(NoModelError):
+        model.get()
+
+    may_go_on.set()
+    first.join()
+    assert model.get().version == "1"
+
+
+def test_a_failed_load_is_not_repeated_for_every_request() -> None:
+    now, tries = [0.0], []
+
+    def load() -> RegisteredModel:
+        tries.append(now[0])
+        if now[0] < 61:
+            raise ConnectionError("MLflow is down")
+        return RegisteredModel("1", {}, None)
+
+    model = CurrentModel(load, refresh_seconds=60, clock=lambda: now[0])
+
+    for moment in (0, 1, 59):
+        now[0] = moment
+        with pytest.raises(NoModelError):
+            model.get()
+    assert tries == [0]
+
+    now[0] = 61
+    assert model.get().version == "1"
 
 
 def test_answers_are_kept_for_a_short_time() -> None:
