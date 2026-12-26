@@ -50,11 +50,15 @@ up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://loc
 down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down
 
-promote:  ## Put the model that passed the gate in use
+# The forecast runs again right away. Until then, the "what if" slider would not work when the
+# new model needs other inputs than the old one.
+promote: .env  ## Put the model that passed the gate in use, and forecast tomorrow with it
 	uv run python -m gridcast.cli promote --region $(REGION)
+	$(MAKE) forecast
 
-rollback:  ## Go back to the model that was in use before
+rollback: .env  ## Go back to the model that was in use before, and forecast tomorrow with it
 	uv run python -m gridcast.cli rollback --region $(REGION)
+	$(MAKE) forecast
 
 forecast:  ## Forecast tomorrow and store it in Postgres (needs `make up`)
 	uv run --env-file .env python -m gridcast.cli forecast --region $(REGION)
