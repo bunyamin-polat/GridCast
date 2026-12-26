@@ -91,7 +91,7 @@ You need [uv](https://docs.astral.sh/uv/), `make` and Docker.
 
 ```bash
 git clone https://github.com/bunyamin-polat/GridCast.git && cd GridCast
-make setup     # install the packages
+make setup     # uv sync, and the git hooks
 make data      # download demand and weather (about 30 MB)
 make up        # start Postgres, MLflow, Prefect and Grafana
 make train     # train, test and record a model
