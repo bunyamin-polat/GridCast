@@ -1,0 +1,52 @@
+# shellcheck shell=bash
+# Turns an empty Ubuntu server into a running GridCast. Terraform puts this into the server, and it
+# runs once, at the first start.
+#   GIT_REF      the branch or tag to run
+#   HOURS        switch off after this many hours, 0 means never
+#   BACKUP_FROM  a backup in S3 or in a folder. Empty: download the data and train new models
+set -euo pipefail
+export HOME=/root DEBIAN_FRONTEND=noninteractive
+trap 'echo "The setup FAILED in line $LINENO"' ERR
+
+# First of all, so it also works when something below fails.
+if [ "$HOURS" -gt 0 ]; then shutdown -h "+$((HOURS * 60))"; fi
+
+apt-get -o DPkg::Lock::Timeout=300 update --quiet
+apt-get -o DPkg::Lock::Timeout=300 install --yes --quiet \
+  acl ca-certificates curl docker-buildx docker-compose-v2 docker.io git make openssl python3 rsync
+curl --fail --silent --show-error --location https://astral.sh/uv/0.11.30/install.sh | sh
+export PATH=$HOME/.local/bin:$PATH
+
+git clone --quiet --depth 1 --branch "$GIT_REF" https://github.com/bunyamin-polat/GridCast.git /opt/gridcast
+cd /opt/gridcast
+
+# The password is made here, so it is in no file on your computer and in no Terraform state.
+(umask 077 && sed "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env)
+
+# The jobs in the container run as user 10001 and must be able to write here.
+share_data() {
+  mkdir -p data
+  setfacl --recursive --modify u:10001:rwX data
+  find data -type d -exec setfacl --default --modify u:10001:rwX {} +
+}
+
+share_data
+make up
+if [ -n "$BACKUP_FROM" ]; then
+  folder=data/backups/from-cloud
+  mkdir -p "$folder"
+  case $BACKUP_FROM in
+    s3://*) uvx --from awscli aws s3 cp --recursive --only-show-errors "$BACKUP_FROM" "$folder" ;;
+    *) cp "$BACKUP_FROM"/* "$folder" ;;
+  esac
+  make restore FROM="$folder"
+else
+  for file in configs/regions/*.yaml; do
+    region=$(basename "$file" .yaml)
+    make data train promote REGION="$region"
+  done
+fi
+share_data
+make start
+make smoke-test
+echo "GridCast is ready"
