@@ -136,3 +136,21 @@ def test_downloads_every_month_and_uses_the_saved_file_when_the_source_is_down(
         assert download_months(client, tmp_path, *period, allow_saved=True) == paths
         with pytest.raises(httpx.HTTPError):
             download_months(client, tmp_path, *period)
+
+
+def test_the_file_of_a_month_that_has_not_started_is_not_needed(tmp_path: Path) -> None:
+    """On 31 December, the forecast job asks for demand until tomorrow."""
+    content = make_zip({"20261231palIntegrated.csv": HEADER})
+    december = httpx.Response(200, content=content)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return december if "20261201" in request.url.path else httpx.Response(404)
+
+    period = (DEMAND, date(2026, 12, 9), date(2027, 1, 1))
+    with httpx.Client(transport=httpx.MockTransport(answer)) as client:
+        [path] = download_months(client, tmp_path, *period, allow_saved=True)
+        assert path.parent.name == "2026_12"
+
+        # Without any file there is nothing to forecast with.
+        with pytest.raises(httpx.HTTPError):
+            download_months(client, tmp_path, DEMAND, date(2027, 1, 1), date(2027, 1, 1), True)

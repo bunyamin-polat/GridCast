@@ -40,7 +40,7 @@ def download_months(
     """Download one file for every month of the given days and return the newest versions.
 
     The file of the current month grows every hour. With `allow_saved`, the newest saved version is
-    used when a download fails.
+    used when a download fails, and a new month may still be without a file.
     """
     paths = []
     for period in pd.period_range(first, last, freq="M"):
@@ -50,6 +50,10 @@ def download_months(
             content = fetch(client, URL.format(kind=kind, month=month), _is_complete)
         except httpx.HTTPError:
             saved = newest_saved(versions, ".zip")
+            if allow_saved and saved is None and paths:
+                # On the last day of a month, tomorrow is in a file that does not exist yet.
+                logger.info("there is no %s file for %s yet", kind, f"{month:%B %Y}")
+                continue
             if not allow_saved or saved is None:
                 raise
             logger.warning("NYISO is not available, using the saved file %s", saved.name)
