@@ -32,7 +32,7 @@ WEATHER_LIMITS = {
 
 
 def weather_schema(other_points: Iterable[str]) -> pa.DataFrameSchema:
-    """One row per hour. Each value was forecast 48 hours before `time`.
+    """One row per hour. Each value was forecast one or two days before `time`.
 
     The main point has all columns. Another point, such as buffalo, has temperature_c_buffalo,
     dew_point_c_buffalo and radiation_wm2_buffalo.

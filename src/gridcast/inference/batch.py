@@ -51,7 +51,7 @@ def forecast_day(
     known = hide_unpublished(demand, issue_time, config.demand.published_after_hours)
     try:
         version, model = load_model()
-        features = _build_inputs(known, load_weather(), hours, config)
+        features = build_inputs(day, demand, load_weather(), config)
         values = model_forecast(model, features, hours, config)
     except Exception as error:  # whatever goes wrong, the planner still needs a forecast
         logger.exception("the model could not make a forecast for %s, using the fallback", day)
@@ -61,9 +61,13 @@ def forecast_day(
     return DayForecast(issue_time, values, version, MODEL, features=features)
 
 
-def _build_inputs(
-    demand: pd.DataFrame, weather: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
+def build_inputs(
+    day: date, demand: pd.DataFrame, weather: pd.DataFrame, config: Config
 ) -> pd.DataFrame:
+    """Return the features for a local day, with only what is known at 10:00 the day before."""
+    hours = hours_in_days(day, day, config.timezone)
+    made_at = forecast_time(day, config.timezone)
+    demand = hide_unpublished(demand, made_at, config.demand.published_after_hours)
     # The features stop at the newest hour that is always known. Later hours may be empty.
     newest = hours[-1] - pd.Timedelta(hours=config.features.safe_lag_hours)
     needed = demand[demand["time"] <= newest]

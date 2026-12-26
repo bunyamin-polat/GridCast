@@ -8,7 +8,7 @@ You need [uv](https://docs.astral.sh/uv/), `make` and Docker. Node 22 is only ne
 
 ```bash
 make setup   # install Python packages and git hooks
-make data    # download demand and weather data and check them (about 30 MB)
+make data    # download demand and weather data and check them (about 45 MB, up to 2 minutes)
 make backtest # check the models we use on 2025 (backtest-all: every model we have tried)
 make search  # try other settings for a model, with Ray
 make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200) and Grafana (localhost:3000)

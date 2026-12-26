@@ -7,7 +7,7 @@ import pandas as pd
 
 from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.storage import newest_versions
-from gridcast.config import Config
+from gridcast.config import WEATHER_TABLES, Config
 from gridcast.jobs.sources import load_demand, load_weather, open_client
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,9 @@ def run_data(config: Config) -> None:
         save_table(demand, "demand", config)
         if operator is not None:
             save_table(operator, "operator_forecast", config)
-        save_table(load_weather(client, config), "weather", config)
+        # Both choices, because the model in use can be older than the settings.
+        for choice, weather in load_weather(client, config).items():
+            save_table(weather, WEATHER_TABLES[choice], config)
     (config.interim / RAW_FILES).write_text("\n".join(newest_raw_files(config)))
 
 

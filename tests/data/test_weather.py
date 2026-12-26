@@ -1,9 +1,14 @@
+from datetime import date
+from zoneinfo import ZoneInfo
+
+import numpy as np
 import pandas as pd
 import pytest
 from pandera.errors import SchemaError, SchemaErrors
 
+from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.quality import DataQualityError
-from gridcast.core.weather import clean_weather
+from gridcast.core.weather import choose_newest, clean_weather
 
 HOURS = pd.date_range("2024-02-01", periods=4, freq="h", tz="UTC", unit="us")
 
@@ -60,3 +65,68 @@ def test_other_points_are_checked_too() -> None:
         clean_weather(raw, HOURS, HOURS[0], 0)  # columns that nobody asked for
     with pytest.raises(SchemaError, match="temperature_c_buffalo"):
         clean_weather(raw.replace(-10.0, 86.0), HOURS, HOURS[0], 0, ["buffalo"])
+
+
+NEW_YORK, ZURICH = ZoneInfo("America/New_York"), ZoneInfo("Europe/Zurich")
+WINTER, SUMMER = date(2026, 12, 27), date(2026, 7, 5)
+CLOCK_CHANGES = date(2026, 3, 8), date(2026, 11, 1), date(2026, 3, 29), date(2026, 10, 25)
+
+
+def choose(day: date, timezone: ZoneInfo, hours_until_published: float = 7) -> pd.DataFrame:
+    """Every value says how many days before it was forecast: 1 or 2."""
+    hours = hours_in_days(day, day, timezone)
+    columns = ["temperature_c", "temperature_c_buffalo", "radiation_wm2", "radiation_wm2_buffalo"]
+    old, new = (pd.DataFrame({"time": hours, **dict.fromkeys(columns, age)}) for age in (2.0, 1.0))
+    chosen = choose_newest(old, new, timezone, hours_until_published)
+    return chosen.set_index(hours.tz_convert(timezone).hour)
+
+
+@pytest.mark.parametrize("day", [WINTER, SUMMER, *CLOCK_CHANGES])
+@pytest.mark.parametrize("timezone", [NEW_YORK, ZURICH], ids=str)
+def test_leakage_newest_weather_was_published_before_the_forecast_time(
+    day: date, timezone: ZoneInfo
+) -> None:
+    chosen = choose(day, timezone)
+    made_at = forecast_time(day, timezone)
+    assert set(chosen["temperature_c"]) == {1.0, 2.0}
+
+    # Written down in another way than in the code: look for the run behind each value.
+    runs = pd.date_range(made_at.floor("D") - pd.Timedelta(days=3), periods=24, freq="6h")
+    for column, shift in (("temperature_c", 0), ("radiation_wm2", 1)):
+        for hour, age in zip(chosen["time"], chosen[column], strict=True):
+            stamp = hour + pd.Timedelta(hours=shift)
+            run = runs[runs <= stamp - pd.Timedelta(days=age)].max()
+            assert run + pd.Timedelta(hours=7) <= made_at
+
+
+def test_the_newest_weather_covers_the_first_hours_of_the_day() -> None:
+    """In New York, the 06:00 UTC run is out at 10:00. In Zurich, it is only the 00:00 run."""
+
+    def newest_until(day: date, timezone: ZoneInfo, column: str) -> int:
+        chosen = choose(day, timezone)[column]
+        hours = chosen.index[chosen == 1.0]
+        assert hours.tolist() == list(range(len(hours)))  # no gaps
+        return len(hours)
+
+    assert newest_until(WINTER, NEW_YORK, "temperature_c") == 7
+    assert newest_until(SUMMER, NEW_YORK, "temperature_c") == 8
+    assert newest_until(WINTER, ZURICH, "temperature_c") == 7
+    # Sunlight has the time stamp of the hour after, so its last hour comes from a later run.
+    assert newest_until(WINTER, NEW_YORK, "radiation_wm2") == 6
+    assert newest_until(WINTER, NEW_YORK, "radiation_wm2_buffalo") == 6
+
+
+def test_a_late_source_gives_the_older_forecast() -> None:
+    # Nine hours after 06:00 UTC it is 10:00 in New York. One minute more is too late.
+    assert (choose(WINTER, NEW_YORK, 9)["temperature_c"] == 1.0).sum() == 7
+    assert (choose(WINTER, NEW_YORK, 9 + 1 / 60)["temperature_c"] == 1.0).sum() == 1
+
+
+def test_a_gap_in_the_newest_weather_is_filled_with_the_older_one() -> None:
+    hours = hours_in_days(WINTER, WINTER, NEW_YORK)
+    old = pd.DataFrame({"time": hours, "temperature_c": 2.0})
+    new = pd.DataFrame({"time": hours, "temperature_c": [np.nan, *[1.0] * 23]})
+
+    chosen = choose_newest(old, new, NEW_YORK, 7)["temperature_c"]
+
+    assert chosen.tolist() == [2.0, *[1.0] * 6, *[2.0] * 17]

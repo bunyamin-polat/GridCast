@@ -25,6 +25,9 @@ weather:
   latitude: 47.38
   longitude: 8.54
   model: gfs_global
+  # "newest" did not help here. See docs/adr/0025-the-newest-weather-at-10.md.
+  forecasts: two_days_before
+  published_after_hours: 7
   period: {start: 2021-03-31, end: 2026-11-30}
   # Older forecasts only have temperature, and none from 30 December 2023 to 20 January 2024.
   complete_from: 2024-02-01

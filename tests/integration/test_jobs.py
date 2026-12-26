@@ -16,11 +16,11 @@ from gridcast.jobs.forecasting import (
     run_comparison,
     run_forecast,
 )
-from gridcast.jobs.retraining import needs_new_model, run_retraining
+from gridcast.jobs.retraining import needs_new_model, run_retraining, run_shadow_training
 from gridcast.jobs.training import run_training
 
 BOTH_REGIONS = pytest.mark.parametrize("region", ["new_york", "zurich"])
-MakeWorld = Callable[[str, date], Any]
+MakeWorld = Callable[..., Any]
 TODAY = date(2026, 10, 20)
 
 pytestmark = pytest.mark.usefixtures("_schema")
@@ -71,6 +71,34 @@ def test_the_daily_forecast_is_stored_for_every_hour_of_tomorrow(
     assert query(world, "SELECT count(*) FROM demand_arrivals") == [(1,)]
 
 
+def test_every_model_forecasts_with_the_weather_it_was_trained_with(make_world: MakeWorld) -> None:
+    """The model in use is older than the settings, and the one in the background is new."""
+    world = make_world("new_york", TODAY, older_weather_is_colder_by=10)
+    world.change_day = TODAY + timedelta(days=30)
+    world.train_champion(before_there_was_a_choice=True)
+    models = world.config.models.model_copy(update={"shadow": "xgboost"})
+    world.config = world.config.model_copy(update={"models": models})
+    run_shadow_training(world.config)
+    tomorrow = TODAY + timedelta(days=1)
+    real = world.demand(tomorrow, tomorrow)["demand_mwh"].mean()
+
+    run_forecast(world.config)
+
+    # With the wrong weather, the error is about 10%.
+    [[(used,)], [(background,)]] = (
+        query(world, f"SELECT avg(forecast_mwh) FROM {table}")
+        for table in ("forecasts", "shadow_forecasts")
+    )
+    assert used == pytest.approx(real, rel=0.04)
+    assert background == pytest.approx(real, rel=0.04)
+
+    # Past days are forecast with the same weather.
+    run_backfill(world.config)
+    yesterday = TODAY - timedelta(days=1)
+    known = world.demand(yesterday, yesterday)["demand_mwh"].mean()
+    assert read_day(world, yesterday)["forecast_mwh"].mean() == pytest.approx(known, rel=0.04)
+
+
 def test_a_range_comes_with_the_forecast(make_world: MakeWorld) -> None:
     world = make_world("new_york", TODAY)
     world.change_day = TODAY + timedelta(days=30)
@@ -101,7 +129,7 @@ def test_without_weather_the_simple_forecast_is_stored(
     def fail(*_: object, **__: object) -> None:
         raise ConnectionError("the weather service is down")
 
-    monkeypatch.setattr(sources, "_load_all_points", fail)
+    monkeypatch.setattr(sources, "_download_points", fail)
     run_forecast(world.config)
 
     saved = read_day(world, TODAY + timedelta(days=1))

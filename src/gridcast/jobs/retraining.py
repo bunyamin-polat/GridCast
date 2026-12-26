@@ -7,13 +7,20 @@ from datetime import date, timedelta
 import pandas as pd
 
 from gridcast.adapters.forecast_store import open_store
-from gridcast.adapters.registry import CHALLENGER, SHADOW, RegisteredModel, Registry
+from gridcast.adapters.registry import (
+    CHALLENGER,
+    SHADOW,
+    WEATHER_TAG,
+    RegisteredModel,
+    Registry,
+)
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.metrics import Difference
 from gridcast.core.quality import fingerprint
 from gridcast.jobs.data import list_raw_files
 from gridcast.jobs.forecasting import (
+    config_for,
     expected_errors,
     first_fair_day,
     load_champion,
@@ -24,7 +31,7 @@ from gridcast.jobs.training import format_scores, measure_errors, name_metrics, 
 from gridcast.training.backtest import TARGET, Model, fit, predict, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
-from gridcast.training.dataset import load_tables, make_dataset
+from gridcast.training.dataset import load_tables, load_weather_table, make_dataset
 from gridcast.training.final import check_weather_response
 from gridcast.training.models import model_from_config
 
@@ -53,13 +60,16 @@ def run_retraining(config: Config) -> None:
         return
 
     dataset = make_dataset(config, demand, weather, config.split.train.start, last)
-    report_recent_error(dataset, champion.model, first, registry.metrics(champion.version), config)
+    old_dataset = champion_dataset(champion, dataset, demand, last, config)
+    report_recent_error(
+        old_dataset, champion.model, first, registry.metrics(champion.version), config
+    )
     window = config.retraining.window_days
     if days < window:
         logger.info("decision: wait. %d new days, %d are needed to compare models", days, window)
         return
 
-    challenge = compare_with_champion(dataset, champion.model, last, config)
+    challenge = compare_with_champion(dataset, champion.model, last, config, old_dataset)
     logger.info("results on the newest weeks\n%s", format_scores(challenge.scores))
     report_difference(challenge.difference)
     model = None
@@ -88,7 +98,10 @@ def run_setup_challenge(config: Config) -> None:
         return
 
     dataset = make_dataset(config, demand, weather, config.split.train.start, last)
-    model, challenge = compare_setups(dataset, champion.model, trained_until, first, config)
+    old_dataset = champion_dataset(champion, dataset, demand, last, config)
+    model, challenge = compare_setups(
+        dataset, champion.model, trained_until, first, config, old_dataset
+    )
     logger.info("results from %s to %s\n%s", first, last, format_scores(challenge.scores))
     report_difference(challenge.difference)
     if not report_checks([*challenge.checks, *check_weather_response(model, config)]):
@@ -121,6 +134,7 @@ def run_shadow_training(config: Config) -> None:
             "data": fingerprint(demand, weather),
             "trained_until": trained_until.isoformat(),
             "gate": "not needed, runs in the background",
+            WEATHER_TAG: config.weather.forecasts,
         },
         files=[*config.sources, list_raw_files(config)],
         model=model,
@@ -168,6 +182,7 @@ def record_competition(
             "data": data,
             "trained_until": trained_until.isoformat(),
             "gate": "failed" if model is None else "passed",
+            WEATHER_TAG: config.weather.forecasts,
             "competition": kind,
             "competed_on": today(config).isoformat(),
         },
@@ -239,11 +254,33 @@ def load_all_tables(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
     The new part starts where the saved tables end, so there is never a gap between them.
     """
     demand, weather = load_tables(config)
-    now = today(config)
     with open_client() as client:
-        new_demand, _ = load_recent_demand(client, config, _last_day(demand, config), now)
-        new_weather = load_recent_weather(client, config, _last_day(weather, config), now)
-    return _append(demand, new_demand), _append(weather, new_weather)
+        new_demand, _ = load_recent_demand(client, config, _last_day(demand, config), today(config))
+    return _append(demand, new_demand), _add_newest_weather(weather, config)
+
+
+def champion_dataset(
+    champion: RegisteredModel,
+    dataset: pd.DataFrame,
+    demand: pd.DataFrame,
+    last: date,
+    config: Config,
+) -> pd.DataFrame:
+    """Return the same hours as `dataset`, with the weather the model in use was trained with.
+
+    With other weather than in its training, it would look worse than it is.
+    """
+    own = config_for(champion, config)
+    if own.weather == config.weather:
+        return dataset
+    weather = _add_newest_weather(load_weather_table(own), own)
+    return make_dataset(own, demand, weather, config.split.train.start, last)
+
+
+def _add_newest_weather(weather: pd.DataFrame, config: Config) -> pd.DataFrame:
+    with open_client() as client:
+        new = load_recent_weather(client, config, _last_day(weather, config), today(config))
+    return _append(weather, new)
 
 
 def _last_day(table: pd.DataFrame, config: Config) -> date:

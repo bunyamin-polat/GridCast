@@ -57,6 +57,11 @@ weather:
     long_island: {latitude: 40.79, longitude: -73.13}  # zone K
   # One model for the whole period. "gfs_seamless" mixes in a model that is being retired.
   model: gfs_global
+  # For each hour, the newest forecast that is published at 10:00. For the first 7 hours of the day
+  # it is one day old, for the others two days. See docs/adr/0025-the-newest-weather-at-10.md.
+  forecasts: newest
+  # A run of this model is complete about 6.5 hours after its start.
+  published_after_hours: 7
   # Starts one day before the training period, for the 24-hour average temperature.
   period: {start: 2021-03-31, end: 2026-11-30}
   # Older forecasts only have temperature, and none from 30 December 2023 to 20 January 2024.

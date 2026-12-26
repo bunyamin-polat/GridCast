@@ -33,7 +33,7 @@ def config(tmp_path: Path) -> Config:
             "cloud_cover_pct": 50.0,
             "radiation_wm2": 100.0,
         }
-    ).to_parquet(folder / "weather.parquet")
+    ).to_parquet(folder / "weather_newest.parquet")
 
     split = Split(
         train=Period(start=date(2025, 1, 16), end=date(2025, 3, 31)),

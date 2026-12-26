@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from gridcast.adapters.registry import RegisteredModel
 from gridcast.config import load_config
 from gridcast.core.drift import find_unseen_values
 from gridcast.jobs import forecasting
@@ -47,10 +48,10 @@ def test_only_the_inputs_of_the_model_in_use_are_checked(monkeypatch: pytest.Mon
         yield SimpleNamespace(save_unseen=lambda _, unseen: saved.append(unseen))
 
     monkeypatch.setattr(forecasting, "load_dataset", lambda *_: training)
-    monkeypatch.setattr(forecasting, "load_champion", lambda _: SimpleNamespace(model=model))
     monkeypatch.setattr(forecasting, "open_store", open_store)
     config = load_config("new_york", Path(__file__).parents[2] / "configs")
 
-    forecasting.check_for_unseen_inputs(config, date(2026, 7, 1), today)
+    champion = RegisteredModel("1", {}, model)
+    forecasting.check_for_unseen_inputs(champion, config, date(2026, 7, 1), today)
 
     assert saved[0]["feature"].tolist() == ["temperature_c"]

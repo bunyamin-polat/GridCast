@@ -27,6 +27,9 @@ from mlflow.models import Model, infer_signature
 
 logger = logging.getLogger(__name__)
 
+# Which weather forecasts a model was trained with.
+WEATHER_TAG = "weather"
+
 CHALLENGER = "challenger"  # passed the quality gate and waits for a decision
 CHAMPION = "champion"  # the model in use
 PREVIOUS = "previous"  # the champion before this one, to go back to

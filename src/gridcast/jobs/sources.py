@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -9,10 +10,13 @@ import pandas as pd
 from gridcast.adapters import nyiso
 from gridcast.adapters.ewz import download_city_use, read_city_use
 from gridcast.adapters.weather import COLUMNS, FEWER_COLUMNS, download_weather, read_weather
-from gridcast.config import Config, Point
+from gridcast.config import WEATHER_TABLES, Config, Point, WeatherChoice
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import clean_demand, clean_recent_demand
-from gridcast.core.weather import clean_weather
+from gridcast.core.weather import choose_newest, clean_weather
+
+# The folder of the main weather point. The other folders are named after their point.
+MAIN = "main"
 
 
 def open_client() -> httpx.Client:
@@ -58,22 +62,26 @@ def _read_source(
     return demand, operator[known & wanted]
 
 
-def load_weather(client: httpx.Client, config: Config) -> pd.DataFrame:
-    """Download and clean the weather forecasts for training."""
+def load_weather(client: httpx.Client, config: Config) -> dict[WeatherChoice, pd.DataFrame]:
+    """Download and clean the weather forecasts for training, one table for each choice."""
     settings = config.weather
     hours = hours_in_days(settings.period.start, settings.period.end, config.timezone)
     first_day = hours_in_days(settings.complete_from, settings.complete_from, config.timezone)
-    return _load_all_points(client, config, hours, complete_from=first_day[0])
+    paths = _download_points(client, config, hours)
+    return {
+        choice: _read_points(paths, config.with_weather(choice), hours, first_day[0])
+        for choice in WEATHER_TABLES
+    }
 
 
-def _load_all_points(
-    client: httpx.Client, config: Config, hours: pd.DatetimeIndex, complete_from: pd.Timestamp
-) -> pd.DataFrame:
-    """Download every point of a region and put them side by side in one table."""
+def _download_points(
+    client: httpx.Client, config: Config, hours: pd.DatetimeIndex
+) -> dict[str, Path]:
+    """Download the weather of the main point and of every other point of a region."""
     settings = config.weather
 
-    def load(name: str, point: Point, columns: Mapping[str, str]) -> pd.DataFrame:
-        path = download_weather(
+    def download(name: str, point: Point, columns: Mapping[str, str]) -> Path:
+        return download_weather(
             client,
             config.raw_weather / name,
             latitude=point.latitude,
@@ -84,12 +92,34 @@ def _load_all_points(
             last=hours[-1].date(),
             columns=columns,
         )
-        return read_weather(path, columns)
 
-    weather = load("main", settings, COLUMNS)
-    for name, point in settings.other_points.items():
-        other = load(name, point, FEWER_COLUMNS).set_index("time").add_suffix(f"_{name}")
-        weather = weather.merge(other, on="time", how="left", validate="one_to_one")
+    others = settings.other_points.items()
+    return {
+        MAIN: download(MAIN, settings, COLUMNS),
+        **{name: download(name, point, FEWER_COLUMNS) for name, point in others},
+    }
+
+
+def _read_points(
+    paths: Mapping[str, Path], config: Config, hours: pd.DatetimeIndex, complete_from: pd.Timestamp
+) -> pd.DataFrame:
+    """Put all points side by side in one clean table, with the forecasts the settings ask for."""
+    settings = config.weather
+
+    def read(days_before: int) -> pd.DataFrame:
+        weather = read_weather(paths[MAIN], days_before=days_before)
+        for name in settings.other_points:
+            other = read_weather(paths[name], FEWER_COLUMNS, days_before=days_before)
+            other = other.set_index("time").add_suffix(f"_{name}")
+            weather = weather.merge(other, on="time", how="left", validate="one_to_one")
+        return weather
+
+    weather = read(days_before=2)
+    # A problem in the newer values must not stop a model that does not use them.
+    if settings.forecasts == "newest":
+        weather = choose_newest(
+            weather, read(days_before=1), config.timezone, settings.published_after_hours
+        )
     return clean_weather(
         weather, hours, complete_from, settings.max_missing_share, settings.other_points
     )
@@ -110,4 +140,5 @@ def load_recent_weather(
 ) -> pd.DataFrame:
     """Download the weather forecasts for the given days and the day before them."""
     hours = hours_in_days(first - timedelta(days=1), last, config.timezone)
-    return _load_all_points(client, config, hours, complete_from=hours[0])
+    paths = _download_points(client, config, hours)
+    return _read_points(paths, config, hours, complete_from=hours[0])
