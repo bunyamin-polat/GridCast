@@ -209,3 +209,28 @@ def test_delay_of_the_newest_demand() -> None:
         ).fetchall()
 
     assert rows == [("2026-12-22", 4), ("2026-12-23", 5)]
+
+
+@pytest.mark.usefixtures("_schema")
+def test_a_forecast_from_the_background_is_never_the_real_one() -> None:
+    hours = pd.date_range("2026-01-01 05:00", periods=24, freq="h", tz="UTC", unit="us")
+    with open_store() as store:
+        store.save_region("New York State", "America/New_York", 1)
+        store.save(pd.Series(110.0, index=hours), ISSUE, "6", "model")
+        assert store.read_shadow_result() is None
+
+        # Saved later, and by a newer version.
+        store.save_shadow(pd.Series(95.0, index=hours), ISSUE, "7")
+        store.save_shadow(pd.Series(97.0, index=hours), ISSUE, "7")  # running it again
+        shown = store.read_rows(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
+        store.save_actuals(pd.DataFrame({"demand_mwh": 100.0}, hours))
+        result = store.read_shadow_result()
+
+    assert {(row["forecast_mwh"], row["model_version"]) for row in shown} == {(110.0, "6")}
+    assert result == {
+        "shadow_version": "7",
+        "days": 1,
+        "better": 1,
+        "model_error": 10,
+        "shadow_error": 3,
+    }

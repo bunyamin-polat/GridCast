@@ -16,6 +16,7 @@ COMMANDS = {
     "compare": forecasting.run_comparison,
     "retrain": retraining.run_retraining,
     "challenge": retraining.run_setup_challenge,
+    "shadow": retraining.run_shadow_training,
     "promote": training.run_promotion,
     "rollback": training.run_rollback,
 }

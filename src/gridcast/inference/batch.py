@@ -48,7 +48,7 @@ def forecast_day(
     try:
         version, model = load_model()
         features = _build_inputs(known, load_weather(), hours, config)
-        values = _model_forecast(model, features, hours, config)
+        values = model_forecast(model, features, hours, config)
     except Exception as error:  # whatever goes wrong, the planner still needs a forecast
         logger.exception("the model could not make a forecast for %s, using the fallback", day)
         problem = f"{type(error).__name__}: {error}"
@@ -75,9 +75,10 @@ def _build_inputs(
     return features
 
 
-def _model_forecast(
+def model_forecast(
     model: Model, features: pd.DataFrame, hours: pd.DatetimeIndex, config: Config
 ) -> pd.Series:
+    """Return the forecast of a model, or fail when it is impossible."""
     values = pd.Series(model.predict(select_inputs(model, features)), index=hours, dtype=float)
 
     limits = config.demand.plausible_mwh

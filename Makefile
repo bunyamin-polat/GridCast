@@ -152,6 +152,10 @@ cluster-down:  ## Remove the cluster. The data stays, because it is in Docker Co
 challenge:  ## Compare changed features or settings with the model in use, on new days
 	uv run python -m gridcast.cli challenge --region $(REGION)
 
+.PHONY: shadow
+shadow:  ## Train a model that forecasts in the background, without showing the result
+	uv run python -m gridcast.cli shadow --region $(REGION)
+
 telegram:  ## Connect your Telegram bot for alerts (paste its token in .env first)
 	uv run python deploy/telegram.py
 	$(COMPOSE) up --detach --wait grafana

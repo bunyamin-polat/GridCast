@@ -95,6 +95,7 @@ models:
   # "zones" was better on 2025, but not on the first new days. See
   # docs/adr/0014-forecast-every-zone.md.
   final: two_step
+  shadow: zones
   # Found with "make tune" on the validation period.
   parameters:
     ridge: {alpha: 100}

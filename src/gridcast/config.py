@@ -100,6 +100,8 @@ class Backtest(_Settings):
 class Models(_Settings):
     seed: int
     final: str
+    # A model that forecasts in the background, to see how good it is on real mornings.
+    shadow: str | None = None
     parameters: dict[str, dict[str, float | int]]
 
 
@@ -215,7 +217,7 @@ class Config(_Settings):
         without = set(self.demand.zones) - set(self.weather.other_points)
         if len(without) > 1:
             raise ValueError(f"only one zone can use the main weather point, not {sorted(without)}")
-        if self.models.final == "zones" and not self.demand.zones:
+        if "zones" in (self.models.final, self.models.shadow) and not self.demand.zones:
             raise ValueError("this region has no zones, so it needs another model")
         return self
 

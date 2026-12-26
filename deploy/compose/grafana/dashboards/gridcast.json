@@ -840,6 +840,91 @@
         ]
       },
       "id": 8
+    },
+    {
+      "type": "timeseries",
+      "title": "The model in the background: $region",
+      "description": "A second model forecasts every day without showing the result. Here is its error next to the model in use, on the same hours. Lower is better.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres"
+          },
+          "rawSql": "SELECT day::timestamp AT TIME ZONE r.timezone AS time, model_error / average_demand AS \"In use\", shadow_error / average_demand AS \"In the background\" FROM shadow_errors JOIN regions r USING (region) WHERE region = '$region' AND hours >= 23 AND $__timeFilter(day::timestamp AT TIME ZONE r.timezone) ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "pointSize": 7
+          },
+          "unit": "percentunit",
+          "min": 0,
+          "noValue": "No full day yet, or no model in the background"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In use"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In the background"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "id": 9
     }
   ]
 }

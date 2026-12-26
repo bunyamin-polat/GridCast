@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 CHALLENGER = "challenger"  # passed the quality gate and waits for a decision
 CHAMPION = "champion"  # the model in use
 PREVIOUS = "previous"  # the champion before this one, to go back to
+SHADOW = "shadow"  # forecasts in the background, and nobody sees the result
 
 # MLflow only loads types that we name here, so a changed file cannot run code.
 TRUSTED = [
@@ -71,8 +72,9 @@ class Registry:
         files: list[Path],
         model: Any | None,  # noqa: ANN401
         example: pd.DataFrame,
+        alias: str = CHALLENGER,
     ) -> str | None:
-        """Save one training run. With a model, also register it as the new challenger.
+        """Save one training run. With a model, also register it, normally as the new challenger.
 
         Returns the version of the registered model.
         """
@@ -96,7 +98,7 @@ class Registry:
         version = str(info.registered_model_version)
         for key, value in tags.items():
             self._client.set_model_version_tag(self._name, version, key, value)
-        self._client.set_registered_model_alias(self._name, CHALLENGER, version)
+        self._client.set_registered_model_alias(self._name, alias, version)
         return version
 
     def find(self, alias: str) -> str | None:
