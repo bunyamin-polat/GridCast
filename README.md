@@ -114,7 +114,9 @@ Add `REGION=zurich` to `data`, `train` and `promote` for the second region.
 | [What do the models look at?](notebooks/02_results.ipynb) | The errors by month, the hardest week, and the effect of the weather |
 
 ```text
-src/gridcast/   core (pure logic) · adapters (outside services) · training · inference · serving · jobs
+src/gridcast/   core: pure logic, no files and no network
+                adapters: everything outside, such as Postgres, MLflow and the data sources
+                training, inference, serving, jobs
 pipelines/      the schedule and the search for better settings
 configs/        shared settings, and one file per region
 web/            the web page
