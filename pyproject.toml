@@ -55,3 +55,6 @@ dev = [
     "ruff>=0.17.8",
     "shap>=0.54.1",
 ]
+search = [
+    "ray[default]>=2.61.0",
+]

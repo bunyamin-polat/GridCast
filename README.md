@@ -34,6 +34,7 @@ make setup   # install Python packages and git hooks
 make data    # download demand and weather data and check them (about 30 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
+make search  # a longer search for the model of all zones, with Ray (about 10 minutes)
 make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200) and Grafana (localhost:3000)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use, and forecast tomorrow with it
@@ -154,6 +155,7 @@ make cluster-deploy # put a new version into the cluster, without a break
 make canary         # give a new version a part of the requests first, and only keep it when it is good
 make cluster-drill  # delete a pod, change the version and break one, and count failed requests
 make cluster-load   # keep the pods busy and watch the cluster start more of them
+make cluster-search # run a small search for better settings with Ray in the cluster
 make cluster-down   # remove the cluster (the data stays)
 ```
 

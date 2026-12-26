@@ -10,7 +10,7 @@ from gridcast.config import load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.training.backtest import make_blocks
 from gridcast.training.models import make_model, model_from_config
-from gridcast.training.tune import tune
+from gridcast.training.tune import sample_settings, tune
 
 PARAMETERS = {
     "ridge": {"alpha": 0.001},
@@ -131,3 +131,15 @@ def test_tuning_returns_the_best_settings_first() -> None:
 
     assert results["alpha"].tolist() == [0.001, 1e9]
     assert results["mae"].is_monotonic_increasing
+
+
+def test_a_search_changes_only_the_settings_it_tries() -> None:
+    config = load_config("new_york", Path(__file__).parents[2] / "configs")
+    [settings] = sample_settings(config.search.space, 1, seed=1)
+
+    model = model_from_config(config, config.search.model, settings)
+
+    used = model.trees.get_params()
+    assert {name: used[name] for name in settings} == settings
+    assert len(model.zones) == 11
+    assert sample_settings(config.search.space, 1, seed=1) == [settings]

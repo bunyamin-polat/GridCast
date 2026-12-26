@@ -45,10 +45,15 @@ def make_model(name: str, parameters: Parameters, seed: int) -> Model:
             raise ValueError(f"unknown model: {name}")
 
 
-def model_from_config(config: Config, name: str | None = None) -> Model:
-    """Create an untrained model with the settings of a region. By default, the chosen model."""
+def model_from_config(
+    config: Config, name: str | None = None, changes: Mapping[str, float | int] | None = None
+) -> Model:
+    """Create an untrained model with the settings of a region. By default, the chosen model.
+
+    `changes` replaces some of the settings, to try something new.
+    """
     name = name or config.models.final
-    parameters = dict(config.models.parameters[name])
+    parameters = {**config.models.parameters[name], **(changes or {})}
     if name in ("two_step", "zones"):
         # The same limits as for the features, so they are written down only once.
         parameters["heating_below_c"] = config.features.heating_below_c

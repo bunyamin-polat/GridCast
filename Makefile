@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration cluster cluster-image cluster-deploy canary cluster-drill cluster-load cluster-down
+.PHONY: help setup lint format test check data backtest tune search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -34,6 +34,11 @@ backtest:  ## Compare the models on the validation period
 
 tune:  ## Search for better model settings (about 3 minutes)
 	uv run python -m gridcast.cli tune --region $(REGION)
+
+CORES ?= 2
+
+search:  ## Try more settings for the model of all zones, several at the same time (about 10 minutes)
+	uv run --group search python pipelines/search.py --region $(REGION) --cores $(CORES)
 
 train:  ## Train the final model, test it and run the quality gate
 	uv run python -m gridcast.cli train --region $(REGION)
@@ -119,10 +124,12 @@ KUBECTL := kubectl --kubeconfig .kube/config
 
 # Postgres and MLflow stay in Docker Compose. The cluster joins their network, so the names
 # "postgres" and "mlflow" also work inside it.
-cluster: image up  ## Run the API in a small Kubernetes cluster on http://localhost:8080 (needs kind and kubectl)
-	@mkdir -p .kube
+cluster-base:
+	@mkdir -p .kube data/interim
 	@kind get clusters 2>/dev/null | grep -qx gridcast || \
 		kind create cluster --config deploy/kubernetes/cluster.yaml --kubeconfig .kube/config --wait 120s
+
+cluster: image up cluster-base  ## Run the API in a small Kubernetes cluster on http://localhost:8080 (needs kind and kubectl)
 	@docker network connect gridcast_default gridcast-control-plane 2>/dev/null || true
 	$(KUBECTL) apply -k deploy/kubernetes/metrics-server
 	$(MAKE) cluster-deploy
@@ -145,6 +152,19 @@ cluster-deploy: .env cluster-image  ## Put the newest image into the cluster, wi
 
 canary: image cluster-image  ## Give a new version a part of the requests, and only keep it when it is good
 	uv run python deploy/kubernetes/canary.py gridcast:$(TAG)
+
+KUBERAY := github.com/ray-project/kuberay/ray-operator/config/default?ref=v1.8.0
+
+cluster-search: image cluster-base  ## Run a small search with Ray in the cluster (needs `make data` and 3 GB of free memory)
+	docker build --quiet --file deploy/kubernetes/search/Dockerfile --tag gridcast-search:local .
+	kind load docker-image gridcast-search:local --name gridcast
+	@# KubeRay teaches the cluster what a RayJob is.
+	$(KUBECTL) apply --server-side --kustomize "$(KUBERAY)"
+	$(KUBECTL) rollout status deployment/kuberay-operator --timeout 180s
+	$(KUBECTL) delete rayjob search --ignore-not-found
+	$(KUBECTL) apply --filename deploy/kubernetes/search/job.yaml
+	$(KUBECTL) wait rayjob/search --for=jsonpath='{.status.jobDeploymentStatus}'=Complete --timeout 40m
+	$(KUBECTL) logs job/search --tail 40
 
 cluster-drill:  ## Delete a pod, change the version and break one, and count failed requests (about 2 minutes)
 	uv run python deploy/kubernetes/drill.py
