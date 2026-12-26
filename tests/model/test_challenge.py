@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from gridcast.adapters.registry import RegisteredModel
 from gridcast.config import Config, load_config
 from gridcast.core.calendar import hours_in_days
-from gridcast.jobs.forecasting import expected_errors
+from gridcast.jobs.forecasting import expected_errors, first_fair_day
 from gridcast.jobs.retraining import last_complete_day
 from gridcast.training.backtest import feature_columns, fit
 from gridcast.training.challenge import compare_setups, compare_with_champion
@@ -118,3 +119,10 @@ def test_new_setup_competes_with_an_older_model_that_knows_fewer_features(config
     assert "is_holiday" not in champion.feature_names_in_
     assert result.checks[-1].passed
     assert result.scores.loc[result.scores["slice"] == "all", "days"].tolist() == [27] * 3
+
+
+def test_first_fair_day_comes_after_everything_the_model_has_seen() -> None:
+    champion = RegisteredModel("1", {"trained_until": "2026-11-30"}, model=None)
+
+    # The forecast for 1 December is made on 30 November, which was used for training.
+    assert first_fair_day(champion, safe_lag_hours=48) == date(2026, 12, 2)

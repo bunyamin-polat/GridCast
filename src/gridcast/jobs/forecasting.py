@@ -8,19 +8,21 @@ from math import ceil
 import pandas as pd
 
 from gridcast.adapters.forecast_store import ForecastStore, open_store
-from gridcast.adapters.registry import SHADOW, RegisteredModel, Registry
+from gridcast.adapters.registry import CHAMPION, SHADOW, RegisteredModel, Registry
 from gridcast.config import Config
-from gridcast.core.calendar import hours_in_days
+from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.demand import newest_known_hour
 from gridcast.core.drift import find_unseen_values
-from gridcast.inference.batch import DayForecast, forecast_day, model_forecast
+from gridcast.inference.batch import NAIVE, DayForecast, forecast_day, model_forecast
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
-from gridcast.monitoring.performance import compare_forecasts
 from gridcast.training.backtest import select_inputs
 from gridcast.training.dataset import load_dataset
 
 logger = logging.getLogger(__name__)
+
+# Real demand of the newest days is read again every time, because it can still be corrected.
+DAYS_TO_REPEAT = 14
 
 
 def run_forecast(config: Config) -> None:
@@ -130,20 +132,27 @@ def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -
 
 
 def run_backfill(config: Config) -> None:
-    """Forecast every past day as if it were that morning, and store the results.
+    """Forecast past days as if it were that morning, and store the results.
 
-    It starts with the first day the model in use has not seen, and ends today.
+    It starts with the first day the model in use has not seen, and ends today. Days that have a
+    real forecast are left out: what we said in time never changes.
     """
     champion = load_champion(config)
     first, last = first_fair_day(champion, config.features.safe_lag_hours), today(config)
-    if first > last:
-        logger.info("model version %s has no past days to forecast yet", champion.version)
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        in_time = store.read_issued_in_time()
+    days = [
+        day.date()
+        for day in pd.date_range(first, last)
+        if forecast_time(day.date(), config.timezone) not in in_time
+    ]
+    if not days:
+        logger.info("model version %s has no past days to forecast", champion.version)
         return
     with open_client() as client:
-        demand, _ = load_recent_demand(client, config, history_start(config, first), last)
-        weather = load_recent_weather(client, config, first, last)
+        demand, _ = load_recent_demand(client, config, history_start(config, days[0]), days[-1])
+        weather = load_recent_weather(client, config, days[0], days[-1])
 
-    days = [day.date() for day in pd.date_range(first, last)]
     forecasts = [
         forecast_day(
             day,
@@ -156,47 +165,76 @@ def run_backfill(config: Config) -> None:
     ]
     store_forecasts(config, forecasts)
     fallbacks = sum(forecast.source == "fallback" for forecast in forecasts)
-    logger.info("stored %d days from %s to %s, %d fallbacks", len(days), first, last, fallbacks)
+    logger.info(
+        "stored %d days from %s to %s, %d fallbacks", len(days), days[0], days[-1], fallbacks
+    )
 
 
 def run_comparison(config: Config) -> None:
-    """Compare the stored forecasts of the model in use with actual demand."""
-    champion = load_champion(config)
-    first, last = first_fair_day(champion, config.features.safe_lag_hours), today(config)
-    if first > last:
-        logger.info("there is nothing to compare yet")
+    """Store what really happened next to our forecasts.
+
+    It covers every forecast that still waits for real demand, whichever model made it. The newest
+    days are always read again, because the sources correct their values.
+    """
+    forecasts = read_forecasts_to_compare(config)
+    if forecasts.empty:
+        logger.info("there are no forecasts to compare")
         return
-    hours = hours_in_days(first, last, config.timezone)
+    hours = pd.DatetimeIndex(forecasts["time"])
+    first, last = (hour.tz_convert(config.timezone).date() for hour in (hours[0], hours[-1]))
     with open_client() as client:
         demand, operator = load_recent_demand(client, config, history_start(config, first), last)
     record_newest_demand(config, demand)
-    actual = demand.set_index("time")["demand_mwh"].reindex(hours)
-    others = {"naive": naive_forecast(demand, hours, config.features.safe_lag_hours)}
+
+    table = pd.DataFrame(
+        {
+            "demand_mwh": demand.set_index("time")["demand_mwh"].reindex(hours),
+            "naive_mwh": naive_forecast(demand, hours, config.features.safe_lag_hours),
+            "expected_error": expected_errors_by_version(forecasts, config),
+        }
+    )
     if operator is not None:
-        others["operator"] = operator.set_index("time")["operator_mwh"].reindex(hours)
+        table["operator_mwh"] = operator.set_index("time")["operator_mwh"].reindex(hours)
 
     with open_store(config.region.key, **config.database.model_dump()) as store:
         # The dashboard reads these tables.
         normal_delay = config.features.safe_lag_hours // 24 - 1
         store.save_region(config.region.name, config.timezone.key, normal_delay)
-        reference = Registry(config.registry).metrics(champion.version)
-        table = (
-            pd.DataFrame(others)
-            .add_suffix("_mwh")
-            .assign(
-                demand_mwh=actual,
-                expected_error=expected_errors(hours.tz_convert(config.timezone), reference),
-            )
-        )
         store.save_actuals(table)
         report_shadow(store)
-        stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
+        recent = store.read_recent_errors(first, DAYS_TO_REPEAT)
+    if recent["days"]:
+        logger.info(
+            "average error of the last %d known days: %.1f MWh, simple forecast %.1f MWh",
+            recent["days"],
+            recent["model_error"],
+            recent["naive_error"],
+        )
 
-    forecasts = {"stored": stored.set_index("time")["forecast_mwh"], **others}
-    result = compare_forecasts(actual, forecasts, config.timezone)
-    config.reports.mkdir(parents=True, exist_ok=True)
-    result.to_csv(config.reports / "comparison.csv", index=False)
-    logger.info("average error (MWh)\n%s", result.round(1).to_string(index=False))
+
+def read_forecasts_to_compare(config: Config) -> pd.DataFrame:
+    """Return the stored forecasts that wait for real demand, and all of the newest days."""
+    last = today(config)
+    first = last - timedelta(days=DAYS_TO_REPEAT)
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        waiting = store.read_first_waiting()
+        if waiting is not None:
+            first = min(first, waiting.astimezone(config.timezone).date())
+        hours = hours_in_days(first, last, config.timezone)
+        return store.read(hours[0], hours[-1] + pd.Timedelta(hours=1))
+
+
+def expected_errors_by_version(forecasts: pd.DataFrame, config: Config) -> pd.Series:
+    """Return for each hour the error that the model behind its forecast had in its test."""
+    registry = Registry(config.registry)
+    parts = []
+    for version, rows in forecasts.groupby("model_version"):
+        # Behind a fallback stands the model that should have made the forecast.
+        known = registry.find(CHAMPION) if version == NAIVE else version
+        hours = pd.DatetimeIndex(rows["time"])
+        expected = expected_errors(hours.tz_convert(config.timezone), registry.metrics(known))
+        parts.append(pd.Series(expected, index=hours))
+    return pd.concat(parts)
 
 
 def today(config: Config) -> date:

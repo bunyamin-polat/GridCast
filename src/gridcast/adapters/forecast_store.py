@@ -87,13 +87,18 @@ CREATE TABLE IF NOT EXISTS shadow_forecasts (
 );
 """
 
-CREATE_VIEWS = """
--- One row per hour: a model forecast wins over the fallback, then the newest one.
+# The issue time is always 10:00 the day before, so the day itself begins 14 hours later. A
+# forecast that was saved after that is a calculation about the past, not what we really said.
+IN_TIME = "saved_at < issue_time + interval '14 hours'"
+
+CREATE_VIEWS = f"""
+-- One row per hour. A forecast that was made in time always wins, so the past never changes. Then
+-- a model forecast wins over the fallback, then the newest one.
 CREATE OR REPLACE VIEW best_forecasts AS
 SELECT DISTINCT ON (region, target_time)
        region, target_time, forecast_mwh, source, model_version, issue_time, saved_at, problem
 FROM forecasts
-ORDER BY region, target_time, (source = 'model') DESC, saved_at DESC;
+ORDER BY region, target_time, ({IN_TIME}) DESC, (source = 'model') DESC, saved_at DESC;
 
 -- One row per local day with known demand. All errors use the same hours.
 CREATE OR REPLACE VIEW daily_errors AS
@@ -145,32 +150,6 @@ GROUP BY 1, 2, 3;
 
 # Two jobs can start at the same moment. The lock makes one wait until the other is done.
 LOCK = "SELECT pg_advisory_xact_lock(hashtext('gridcast tables'))"
-
-# The first tables only had New York and no region column. This runs once and changes nothing
-# on a newer database.
-ADD_REGION = """
-DO $$
-BEGIN
-    IF to_regclass('forecasts') IS NOT NULL AND NOT EXISTS (
-        SELECT FROM pg_attribute
-        WHERE attrelid = to_regclass('forecasts') AND attname = 'region' AND NOT attisdropped
-    ) THEN
-        ALTER TABLE forecasts ADD COLUMN region text NOT NULL DEFAULT 'new_york';
-        ALTER TABLE forecasts ALTER COLUMN region DROP DEFAULT;
-        ALTER TABLE forecasts DROP CONSTRAINT forecasts_pkey;
-        ALTER TABLE forecasts ADD PRIMARY KEY (region, target_time, issue_time, model_version);
-    END IF;
-    IF to_regclass('forecast_inputs') IS NOT NULL AND NOT EXISTS (
-        SELECT FROM pg_attribute
-        WHERE attrelid = to_regclass('forecast_inputs') AND attname = 'region' AND NOT attisdropped
-    ) THEN
-        ALTER TABLE forecast_inputs ADD COLUMN region text NOT NULL DEFAULT 'new_york';
-        ALTER TABLE forecast_inputs ALTER COLUMN region DROP DEFAULT;
-        ALTER TABLE forecast_inputs DROP CONSTRAINT forecast_inputs_pkey;
-        ALTER TABLE forecast_inputs ADD PRIMARY KEY (region, target_time, issue_time);
-    END IF;
-END $$
-"""
 
 # Running the same forecast again replaces the rows instead of adding new ones.
 SAVE = """
@@ -262,12 +241,20 @@ FROM (
 ) AS newest
 """
 
-READ_KNOWN_HOURS = """
-SELECT target_time AS time, forecast_mwh, demand_mwh
+READ_KNOWN_HOURS = f"""
+SELECT target_time AS time, forecast_mwh, demand_mwh, NOT ({IN_TIME}) AS calculated_later
 FROM best_forecasts JOIN actuals USING (region, target_time)
 WHERE region = %s AND target_time >= %s AND target_time < %s
 ORDER BY target_time
 """
+
+# Demand can arrive days after the forecast. The first hour that still waits for it.
+READ_FIRST_WAITING = """
+SELECT min(target_time) FROM forecasts LEFT JOIN actuals USING (region, target_time)
+WHERE region = %s AND demand_mwh IS NULL
+"""
+
+READ_IN_TIME = f"SELECT DISTINCT issue_time FROM forecasts WHERE region = %s AND {IN_TIME}"
 
 READ_AVERAGE = """
 SELECT avg(forecast_mwh) FROM best_forecasts
@@ -302,7 +289,7 @@ class ForecastStore:
         self._region = region
 
     def create_tables(self) -> None:
-        for statement in (LOCK, ADD_REGION, CREATE_TABLES, CREATE_VIEWS):
+        for statement in (LOCK, CREATE_TABLES, CREATE_VIEWS):
             self._connection.execute(statement)
 
     def save(
@@ -408,6 +395,15 @@ class ForecastStore:
         """Return forecast and demand for each hour. Demand can still be missing."""
         with self._connection.cursor(row_factory=dict_row) as cursor:
             return cursor.execute(READ_KNOWN_HOURS, (self._region, start, end)).fetchall()
+
+    def read_first_waiting(self) -> datetime | None:
+        """Return the oldest hour with a forecast but without real demand."""
+        return self._connection.execute(READ_FIRST_WAITING, (self._region,)).fetchone()[0]
+
+    def read_issued_in_time(self) -> set[datetime]:
+        """Return the issue times of all forecasts that were made before their day began."""
+        rows = self._connection.execute(READ_IN_TIME, (self._region,)).fetchall()
+        return {issue_time for (issue_time,) in rows}
 
     def read_average(self, start: datetime, end: datetime) -> float | None:
         """Return the average forecast between two moments."""

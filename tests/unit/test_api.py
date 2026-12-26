@@ -73,7 +73,8 @@ class FakeStore:
     def read_known_hours(self, start: dt.datetime, end: dt.datetime) -> list[dict[str, Any]]:
         # The clocks go back on the last day, so there is one hour more.
         assert end - start in (dt.timedelta(days=7, hours=1), dt.timedelta(days=28, hours=1))
-        return [{"time": start, "forecast_mwh": 15_000.0, "demand_mwh": None}]
+        hour = {"time": start, "forecast_mwh": 15_000.0, "demand_mwh": None}
+        return [hour | {"calculated_later": True}]
 
     def is_alive(self) -> bool:
         return True
@@ -355,7 +356,12 @@ def test_history_has_forecast_and_real_use() -> None:
     assert answer["region"] == "new_york"
     # 28 days end on 2 November, so the first one is 6 October.
     assert answer["hours"] == [
-        {"time": "2025-10-06T00:00:00-04:00", "forecast_mwh": 15_000.0, "demand_mwh": None}
+        {
+            "time": "2025-10-06T00:00:00-04:00",
+            "forecast_mwh": 15_000.0,
+            "demand_mwh": None,
+            "calculated_later": True,
+        }
     ]
     assert client.get("/history", params={"region": "zurich"}).status_code == 404
 
