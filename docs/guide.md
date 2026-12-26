@@ -167,6 +167,15 @@ make cloud-down   # delete everything again
 
 The server downloads the data and trains its own models. To start with your own forecasts and models instead, use a backup: `make cloud-up BACKUP=data/backups/20261226T132117Z`.
 
+A new model must pass the same quality gate as ours. If one does not, its region starts with the simple forecast, and everything else still works.
+
+**If `make cloud-up` stops with an error,** nothing is lost: fix the reason and run it again. Two common reasons:
+
+| Message | Reason |
+|---|---|
+| `VcpuLimitExceeded` | The account may use fewer than 2 processors. New accounts start with a low limit. Ask for more in the AWS console under Service Quotas, EC2 |
+| The server type is not eligible for the free tier | The account is probably on the free plan. `t4g.large` is not in [its list of servers](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html), and the whole project needs 8 GB. It works with the paid plan |
+
 Settings go into `deploy/aws/terraform.tfvars`, which is never committed:
 
 ```hcl
