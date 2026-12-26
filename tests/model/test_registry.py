@@ -18,9 +18,15 @@ FEATURES = pd.DataFrame(
         "temperature_mean_24h": np.arange(48.0) - 10,
         "demand_lag_168h": np.arange(48.0),
         "demand_mean_168h": 20.0,
+        # A region with a single zone, for the model that forecasts zones.
+        "dew_point_c": 5.0,
+        "radiation_wm2": 0.0,
+        "demand_lag_168h_city": np.arange(48.0),
+        "demand_mean_168h_city": 20.0,
     }
 )
-PARAMETERS = {"two_step": {"heating_below_c": 12, "cooling_above_c": 17}}
+LIMITS = {"heating_below_c": 12, "cooling_above_c": 17}
+PARAMETERS = {"two_step": LIMITS, "zones": LIMITS | {"zones": ("city",)}}
 TARGET = FEATURES["demand_lag_168h"] * 2
 
 
@@ -36,9 +42,10 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
 def record(registry: Registry, tmp_path: Path, name: str | None) -> str | None:
     report = tmp_path / "report.csv"
     report.write_text("mae\n1\n")
-    model = (
-        make_model(name, PARAMETERS.get(name, {}), seed=1).fit(FEATURES, TARGET) if name else None
-    )
+    model = None
+    if name:
+        target = TARGET.to_frame() if name == "zones" else TARGET
+        model = make_model(name, PARAMETERS.get(name, {}), seed=1).fit(FEATURES, target)
     return registry.record(
         parameters={"model": name},
         metrics={"test_mae_all": 1.0},
@@ -73,7 +80,7 @@ def test_promote_and_roll_back(registry: Registry, tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded.model.predict(FEATURES), expected)
 
 
-@pytest.mark.parametrize("name", ["xgboost", "two_step"])
+@pytest.mark.parametrize("name", ["xgboost", "two_step", "zones"])
 def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
     registry: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
@@ -95,4 +102,6 @@ def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
     assert (saved.version, saved.tags) == (champion.version, champion.tags)
     np.testing.assert_array_equal(saved.model.predict(FEATURES), champion.model.predict(FEATURES))
     # The API and the daily forecast choose the inputs with these names.
-    assert list(saved.model.feature_names_in_) == list(FEATURES)
+    names = list(saved.model.feature_names_in_)
+    assert names == list(champion.model.feature_names_in_)
+    assert set(names) <= set(FEATURES)

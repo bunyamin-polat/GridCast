@@ -12,6 +12,7 @@ from gridcast.core.features import (
     _special_day_features,
     build_features,
     change_temperature,
+    is_zone_input,
 )
 from gridcast.core.quality import DataQualityError
 
@@ -223,7 +224,31 @@ def test_sunlight_is_the_average_of_all_points() -> None:
 
     expected = (100 + at.loc[features["time"]].to_numpy()) / 2
     assert features["radiation_mean"].tolist() == expected.tolist()
-    assert not [name for name in features if name.startswith("radiation_wm2")]
+    # A model for single zones also needs the value of each point.
+    assert features["radiation_wm2_buffalo"].tolist() == at.loc[features["time"]].tolist()
+
+
+def test_one_weather_point_has_no_second_column_for_sunlight() -> None:
+    features = build(NORMAL_DAY, *make_tables(NORMAL_DAY))
+
+    assert "radiation_mean" in features
+    assert "radiation_wm2" not in features
+
+
+@DAYS
+def test_leakage_demand_of_a_zone_is_as_old_as_the_total(day: date) -> None:
+    demand, weather = make_tables(day)
+    demand["demand_mwh_buffalo"] = demand["demand_mwh"] * 2
+
+    expected = build(day, demand, weather)
+    changed = change_unknown_demand(demand, day)
+    changed["demand_mwh_buffalo"] = changed["demand_mwh"] * 2
+    actual = build(day, changed, weather)
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert (expected["demand_lag_48h_buffalo"] == 2 * expected["demand_lag_48h"]).all()
+    assert is_zone_input("demand_lag_48h_buffalo")
+    assert not is_zone_input("demand_lag_48h")
 
 
 ZURICH = SETTINGS.model_copy(

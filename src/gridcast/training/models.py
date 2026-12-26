@@ -14,8 +14,9 @@ from gridcast.config import Config
 from gridcast.training.backtest import Model
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.two_step import TwoStepModel
+from gridcast.training.zones import ZoneModel
 
-Parameters = Mapping[str, float | int]
+Parameters = Mapping[str, float | int | tuple[str, ...]]
 
 # These are labels, not amounts: hour 23 is not "more" than hour 1.
 LABELS = ["hour", "day_of_week", "month"]
@@ -32,10 +33,14 @@ def make_model(name: str, parameters: Parameters, seed: int) -> Model:
             return RandomForestRegressor(**parameters, random_state=seed, n_jobs=-1)
         case "xgboost":
             return XGBRegressor(**parameters, random_state=seed)
-        case "two_step":
+        case "two_step" | "zones":
             trees = dict(parameters)
-            limits = {key: trees.pop(key) for key in ("heating_below_c", "cooling_above_c")}
-            return TwoStepModel(XGBRegressor(**trees, random_state=seed), **limits)
+            own = {key: trees.pop(key) for key in ("heating_below_c", "cooling_above_c")}
+            if name == "two_step":
+                return TwoStepModel(XGBRegressor(**trees, random_state=seed), **own)
+            zones = trees.pop("zones")
+            label = {"enable_categorical": True}  # the zone is a name, not an amount
+            return ZoneModel(XGBRegressor(**trees, **label, random_state=seed), zones, **own)
         case _:
             raise ValueError(f"unknown model: {name}")
 
@@ -44,10 +49,12 @@ def model_from_config(config: Config, name: str | None = None) -> Model:
     """Create an untrained model with the settings of a region. By default, the chosen model."""
     name = name or config.models.final
     parameters = dict(config.models.parameters[name])
-    if name == "two_step":
+    if name in ("two_step", "zones"):
         # The same limits as for the features, so they are written down only once.
         parameters["heating_below_c"] = config.features.heating_below_c
         parameters["cooling_above_c"] = config.features.cooling_above_c
+    if name == "zones":
+        parameters["zones"] = tuple(config.demand.zones)
     return make_model(name, parameters, config.models.seed)
 
 

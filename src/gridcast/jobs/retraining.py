@@ -20,7 +20,7 @@ from gridcast.jobs.forecasting import (
 )
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.jobs.training import format_scores, name_metrics, report_checks
-from gridcast.training.backtest import TARGET, Model, feature_columns, fit, predict
+from gridcast.training.backtest import TARGET, Model, fit, predict, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
 from gridcast.training.dataset import load_tables, make_dataset
@@ -136,7 +136,7 @@ def register(
         },
         files=[report, *config.sources],
         model=model,
-        example=dataset[feature_columns(dataset)].dropna().head(5),
+        example=select_inputs(model, dataset).dropna().head(5),
     )
 
 

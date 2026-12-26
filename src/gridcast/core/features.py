@@ -3,6 +3,7 @@
 The forecast for a day is made at 10:00 the day before. Every feature must be known by then.
 """
 
+import re
 from calendar import isleap
 from collections.abc import Iterator
 from datetime import date
@@ -26,6 +27,9 @@ TEMPERATURE_WINDOW_HOURS = 24
 TEMPERATURE = "temperature_c"
 AVERAGE_TEMPERATURE = "temperature_mean_24h"
 RADIATION = "radiation_wm2"
+
+# Inputs that only a model for single zones needs, such as demand_lag_48h_buffalo.
+_ZONE_INPUT = re.compile(rf"^(demand_[a-z]+_\d+h_|{RADIATION})")
 
 
 class FeatureSettings(BaseModel):
@@ -92,6 +96,11 @@ def build_features(
     return pd.concat(parts, axis="columns", sort=False).rename_axis("time").reset_index()
 
 
+def is_zone_input(name: str) -> bool:
+    """Tell whether a feature describes one zone in more detail than a model for the total needs."""
+    return _ZONE_INPUT.match(name) is not None
+
+
 def _calendar_features(
     hours: pd.DatetimeIndex, timezone: ZoneInfo, settings: FeatureSettings
 ) -> pd.DataFrame:
@@ -153,7 +162,9 @@ def _weather_features(
     # On a sunny day, solar panels on roofs cover part of the use, so the grid sees less of it.
     # The panels are spread over the region, so one average for all points is enough.
     sunlight = weather.filter(like=RADIATION)
-    weather = weather.drop(columns=sunlight.columns).assign(radiation_mean=sunlight.mean(axis=1))
+    weather = weather.assign(radiation_mean=sunlight.mean(axis=1))
+    if sunlight.shape[1] == 1:
+        weather = weather.drop(columns=RADIATION)  # the same as the average
     # Buildings heat up and cool down slowly, so the hours before matter too.
     temperature = weather.filter(like=TEMPERATURE)
     average = temperature.rolling(
@@ -193,12 +204,17 @@ def _demand_features(
         freq="h",
     )
     # Values after the last safe hour are never read, even if the table holds them.
-    past = select_hours(demand, history).set_index("time")["demand_mwh"]
-    past = past.reindex(pd.date_range(history[0], hours.max(), freq="h"))
+    table = select_hours(demand, history).set_index("time")
+    table = table.reindex(pd.date_range(history[0], hours.max(), freq="h"))
 
-    features = {f"demand_lag_{lag}h": past.shift(lag) for lag in settings.demand_lags}
-    for window in settings.demand_windows:
-        # The window ends at the newest hour that is always known. Half of it must have values.
-        average = past.rolling(window, min_periods=window // 2).mean()
-        features[f"demand_mean_{window}h"] = average.shift(settings.safe_lag_hours)
+    features = {}
+    # The whole region, and each zone when the table has them, such as demand_mwh_buffalo.
+    for column in table:
+        past, zone = table[column], column.removeprefix("demand_mwh")
+        for lag in settings.demand_lags:
+            features[f"demand_lag_{lag}h{zone}"] = past.shift(lag)
+        for window in settings.demand_windows:
+            # The window ends at the newest hour that is always known. Half of it must have values.
+            average = past.rolling(window, min_periods=window // 2).mean()
+            features[f"demand_mean_{window}h{zone}"] = average.shift(settings.safe_lag_hours)
     return pd.DataFrame(features).reindex(hours)

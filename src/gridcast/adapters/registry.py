@@ -35,6 +35,7 @@ PREVIOUS = "previous"  # the champion before this one, to go back to
 TRUSTED = [
     "numpy.dtype",
     "gridcast.training.two_step.TwoStepModel",
+    "gridcast.training.zones.ZoneModel",
     "xgboost.core.Booster",
     "xgboost.sklearn.XGBRegressor",
 ]
