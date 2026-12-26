@@ -1,7 +1,6 @@
 """Downloads and reads past weather forecasts from Open-Meteo."""
 
 import logging
-import time
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -9,6 +8,7 @@ from pathlib import Path
 import httpx
 import pandas as pd
 
+from gridcast.adapters.download import fetch
 from gridcast.adapters.storage import save_version
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,6 @@ COLUMNS = {
 FEWER_COLUMNS = {
     key: name for key, name in COLUMNS.items() if name.endswith("_c") or name == RADIATION
 }
-# The source counts requests per minute. After too many, we wait for the next minute.
-TRIES, WAIT_SECONDS = 5, 60
 # The file starts with three lines about the location: names, values and an empty line.
 LOCATION_LINES = 3
 
@@ -58,15 +56,10 @@ def download_weather(
         # The JSON answer holds a timer value, so its hash would change on every download.
         "format": "csv",
     }
-    response = client.get(URL, params=params)
-    for _ in range(TRIES - 1):
-        if response.status_code != httpx.codes.TOO_MANY_REQUESTS:
-            break
-        logger.info("the weather source asks us to slow down, waiting for %d seconds", WAIT_SECONDS)
-        time.sleep(WAIT_SECONDS)
-        response = client.get(URL, params=params)
-    response.raise_for_status()
-    path = save_version(response.content, folder, ".csv", datetime.now(UTC))
+    # The last hour is there, so the file did not stop halfway.
+    end = f"\n{last.isoformat()}T23:00,".encode()
+    content = fetch(client, URL, lambda csv: end in csv and csv.endswith(b"\n"), params)
+    path = save_version(content, folder, ".csv", datetime.now(UTC))
     logger.info("weather %s: %s", folder.name, path.name)
     return path
 

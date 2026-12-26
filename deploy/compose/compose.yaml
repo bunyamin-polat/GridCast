@@ -184,6 +184,11 @@ services:
       # The jobs need the tables from `make data` and add new downloads.
       - ../../data:/app/data
     restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, pipelines/check.py]
+      interval: 10s
+      timeout: 10s
+      retries: 12
 
 volumes:
   postgres-data:
