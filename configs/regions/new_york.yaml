@@ -92,7 +92,9 @@ backtest:
   gap_hours: 48
 
 models:
-  final: zones
+  # "zones" was better on 2025, but not on the first new days. See
+  # docs/adr/0014-forecast-every-zone.md.
+  final: two_step
   # Found with "make tune" on the validation period.
   parameters:
     ridge: {alpha: 100}
@@ -109,7 +111,7 @@ models:
     # docs/adr/0012-linear-model-before-xgboost.md.
     two_step: *xgboost
     # The same idea for each of the 11 zones, with 11 times the data, so it can have more and
-    # larger trees. See docs/adr/0014-forecast-every-zone.md.
+    # larger trees.
     zones: {<<: *xgboost, n_estimators: 2000, max_depth: 7}
 
 evaluation:
