@@ -402,7 +402,7 @@
             "type": "postgres",
             "uid": "postgres"
           },
-          "rawSql": "SELECT day::timestamp AT TIME ZONE r.timezone AS time, model_error / average_demand AS \"GridCast\", naive_error / average_demand AS \"Simple forecast\", operator_error / average_demand AS \"Grid operator\" FROM daily_errors JOIN regions r USING (region) WHERE region = '$region' AND $__timeFilter(day::timestamp AT TIME ZONE r.timezone) ORDER BY 1",
+          "rawSql": "SELECT day::timestamp AT TIME ZONE r.timezone AS time, model_error / average_demand AS \"GridCast\", naive_error / average_demand AS \"Simple forecast\", operator_error / average_demand AS \"Grid operator\" FROM daily_errors JOIN regions r USING (region) WHERE region = '$region' AND hours >= 23 AND $__timeFilter(day::timestamp AT TIME ZONE r.timezone) ORDER BY 1",
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code"
