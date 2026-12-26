@@ -8,7 +8,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Histogram,
 
 # Our target is 100 ms, so there are more steps around it.
 STEPS_IN_SECONDS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1, 3, 10)
-NOT_COUNTED = ("/health", "/metrics")
+NOT_COUNTED = ("/live", "/health", "/metrics")
 
 
 def add_metrics(app: FastAPI) -> None:

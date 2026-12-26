@@ -247,6 +247,11 @@ def create_app(
             ],
         )
 
+    @app.get("/live")
+    async def check_live() -> dict[str, str]:
+        """Tell whether the program runs. It also answers when Postgres is down."""
+        return {"status": "alive"}
+
     @app.get("/health")
     def check_health(response: Response) -> HealthResponse:
         """Tell whether the API can answer. Stored forecasts only need the database."""

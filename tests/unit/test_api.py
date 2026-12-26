@@ -305,6 +305,14 @@ def test_history_has_forecast_and_real_use() -> None:
     assert client.get("/history", params={"region": "zurich"}).status_code == 404
 
 
+def test_the_program_is_alive_without_a_database() -> None:
+    """Otherwise a cluster would restart every pod when Postgres is down."""
+    client = make_client(psycopg.OperationalError("down"))
+
+    assert client.get("/live").json() == {"status": "alive"}
+    assert client.get("/health").status_code == 503
+
+
 def test_web_page_is_served_next_to_the_api(tmp_path: Path) -> None:
     (tmp_path / "index.html").write_text("<h1>GridCast</h1>")
     client = make_client(FakeStore(), web_page=tmp_path)

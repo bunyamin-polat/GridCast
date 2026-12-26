@@ -1,0 +1,68 @@
+# The API, as several identical pods. The number of pods is not written here: see autoscaler.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: {app: api}
+spec:
+  selector:
+    matchLabels: {app: api, track: stable}
+  # A new version starts one pod at a time, and an old pod only stops when a new one is ready.
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  progressDeadlineSeconds: 120
+  revisionHistoryLimit: 5
+  template:
+    metadata:
+      labels: {app: api, track: stable}
+    spec:
+      containers:
+        - name: api
+          image: gridcast:local
+          imagePullPolicy: Never  # `make cluster-deploy` puts the image into the cluster
+          ports:
+            - {name: http, containerPort: 8000}
+          env:
+            # Postgres and MLflow run in Docker Compose and have the same names here.
+            - {name: GRIDCAST_ENVIRONMENT, value: compose}
+            - {name: GRIDCAST_LOG_FORMAT, value: json}
+          envFrom:
+            - secretRef: {name: postgres}
+          # Loading the models takes a few seconds. The other two checks wait for this one.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            timeoutSeconds: 10
+            failureThreshold: 45
+          # No answer from the database: this pod gets no requests until it works again.
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          # Only checks the program itself. A new pod would not repair the database.
+          livenessProbe:
+            httpGet: {path: /live, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            # The cluster needs a moment to stop sending requests to a pod that is going away.
+            preStop:
+              sleep: {seconds: 5}
+          resources:
+            requests: {cpu: 250m, memory: 350Mi}
+            limits: {memory: 700Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: models, mountPath: /app/data}
+            - {name: temporary, mountPath: /tmp}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      volumes:
+        # Every pod downloads the models in use from MLflow. They are gone when the pod is gone.
+        - {name: models, emptyDir: {sizeLimit: 500Mi}}
+        - {name: temporary, emptyDir: {sizeLimit: 100Mi}}

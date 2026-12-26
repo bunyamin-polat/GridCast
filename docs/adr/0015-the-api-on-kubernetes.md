@@ -1,0 +1,33 @@
+# 15. The API can also run on Kubernetes
+
+Status: accepted, 26 December 2026
+
+**Decision:** `make cluster` runs the API in a small Kubernetes cluster on your own computer, made with kind. Docker Compose stays the normal way to run GridCast.
+
+**Why:** this project does not need Kubernetes. One pod answers far more requests than we have. We use it to learn and to show how a service keeps running when something breaks.
+
+**Only the API moves.** It keeps no data of its own, so its pods can come and go. Postgres, MLflow and the scheduled jobs stay in Docker Compose. A second scheduler would run every job twice, and a database should not disappear together with a test cluster. The cluster joins the network of Docker Compose, so the same settings work in both places.
+
+**What we measured** (`make cluster-drill` and `make cluster-load`, on a laptop, with 40 to 60 requests per second):
+
+| Test | Result |
+|---|---|
+| A pod is deleted | No failed request |
+| A new version starts | No failed request, 7 seconds |
+| Going back to the old version | No failed request, 7 seconds (goal: under 5 minutes) |
+| A broken version is deployed | It never gets a request, the old pods keep answering |
+| The pods are busy | From 2 to 4 pods after about 60 seconds. The slowest 5% of answers went from 243 ms to 66 ms |
+
+To be sure that the drill notices problems, we deleted all pods at the same moment. It counted 32 failed requests.
+
+**What makes this work:**
+
+- **Three health checks.** A pod gets requests only when the database answers (`/health`). It is restarted only when the program itself hangs (`/live`). With one check for both, a problem with Postgres would restart every pod.
+- **A short wait before a pod stops,** so that no request is on its way to it any more.
+- **A tag from the content of the image.** With the same tag for every version, there is no way back.
+
+**Limits:**
+
+- The cluster is one computer. When it is off, everything is off.
+- A new pod downloads the models from MLflow. When MLflow is down, a new pod can show stored forecasts, but not answer "what if" questions.
+- Metrics and logs of the pods are not in Grafana.

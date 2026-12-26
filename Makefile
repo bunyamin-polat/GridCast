@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration cluster cluster-deploy cluster-drill cluster-load cluster-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -104,12 +104,48 @@ load-test:  ## Send 100 requests per second to the running API for one minute
 	uvx --python 3.12 locust@2.48.0 --locustfile tests/load/locustfile.py --headless \
 		--host http://localhost:8000 --users 55 --spawn-rate 55 --run-time 60s --only-summary
 
+ADDRESS ?= http://localhost:8000
+
 smoke-test:  ## Check that the running API and web page answer
-	curl --fail --silent --show-error http://localhost:8000/health
+	curl --fail --silent --show-error $(ADDRESS)/health
 	@# 200 with a stored forecast, 404 without one. Anything else is a problem.
-	@code=$$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8000/forecast); \
+	@code=$$(curl --silent --output /dev/null --write-out '%{http_code}' $(ADDRESS)/forecast); \
 		echo " /forecast: $$code"; test "$$code" = 200 -o "$$code" = 404
-	curl --fail --silent --show-error http://localhost:8000/ | grep --quiet '<div id="root">'
+	curl --fail --silent --show-error $(ADDRESS)/ | grep --quiet '<div id="root">'
+
+KUBECTL := kubectl --kubeconfig .kube/config
+
+# Postgres and MLflow stay in Docker Compose. The cluster joins their network, so the names
+# "postgres" and "mlflow" also work inside it.
+cluster: image up  ## Run the API in a small Kubernetes cluster on http://localhost:8080 (needs kind and kubectl)
+	@mkdir -p .kube data/interim
+	@kind get clusters 2>/dev/null | grep -qx gridcast || \
+		kind create cluster --config deploy/kubernetes/cluster.yaml --kubeconfig .kube/config --wait 120s
+	@docker network connect gridcast_default gridcast-control-plane 2>/dev/null || true
+	$(KUBECTL) apply -k deploy/kubernetes/metrics-server
+	$(MAKE) cluster-deploy
+
+# The tag comes from the content of the image. With the same tag for every version, Kubernetes
+# would not see a change and could not go back.
+cluster-deploy: TAG = $(shell docker image inspect --format '{{.Id}}' gridcast:local | cut -c8-19)
+cluster-deploy: .env  ## Put the newest image into the cluster, without a break
+	docker tag gridcast:local gridcast:$(TAG)
+	kind load docker-image gridcast:$(TAG) --name gridcast
+	@# Only the two values the API needs. They are not shown.
+	@set -a; . ./.env; set +a; $(KUBECTL) create secret generic postgres --dry-run=client --output yaml \
+		--from-literal=POSTGRES_USER="$$POSTGRES_USER" --from-literal=POSTGRES_PASSWORD="$$POSTGRES_PASSWORD" \
+		| $(KUBECTL) apply -f -
+	$(KUBECTL) kustomize deploy/kubernetes/api | sed 's|image: gridcast:local|image: gridcast:$(TAG)|' | $(KUBECTL) apply -f -
+	$(KUBECTL) rollout status deployment/api --timeout 180s
+
+cluster-drill:  ## Delete a pod, change the version and break one, and count failed requests (about 2 minutes)
+	uv run python deploy/kubernetes/drill.py
+
+cluster-load:  ## Keep the pods busy for two minutes and watch the cluster start more of them
+	uv run python deploy/kubernetes/drill.py --load
+
+cluster-down:  ## Remove the cluster. The data stays, because it is in Docker Compose
+	kind delete cluster --name gridcast --kubeconfig .kube/config
 
 challenge:  ## Compare changed features or settings with the model in use, on new days
 	uv run python -m gridcast.cli challenge --region $(REGION)

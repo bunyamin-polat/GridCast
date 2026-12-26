@@ -144,6 +144,20 @@ The API reads stored forecasts, so `/forecast` works even when no model can be l
 
 `make load-test` sends 100 requests per second for one minute. On a laptop, 99% of the `/forecast` answers took less than 67 to 110 ms, depending on what else was running, and no request failed.
 
+## Kubernetes
+
+The API can also run in a small Kubernetes cluster on your own computer. You need [kind](https://kind.sigs.k8s.io/) and `kubectl`.
+
+```bash
+make cluster        # start the cluster and the API on http://localhost:8080
+make cluster-deploy # put a new version into the cluster, without a break
+make cluster-drill  # delete a pod, change the version and break one, and count failed requests
+make cluster-load   # keep the pods busy and watch the cluster start more of them
+make cluster-down   # remove the cluster (the data stays)
+```
+
+In the drill, no request failed, and going back to the old version took 7 seconds. GridCast does not need Kubernetes at its size, see [decision 15](docs/adr/0015-the-api-on-kubernetes.md). To look around yourself, use `kubectl --kubeconfig .kube/config get pods`.
+
 ## Daily schedule
 
 New York time. The computer must be on, with `make start` running (or `make up` and `make schedule`).
@@ -192,7 +206,7 @@ Only services in Docker are included. Commands that you run yourself, such as `m
 
 ## From code to a running image
 
-- **Every pull request:** lint, tests, database tests, web page tests, and a check of the running Docker image.
+- **Every pull request:** lint, tests, database tests, web page tests, and a check of the running Docker image, also in Kubernetes.
 - **When the model can change:** a comment shows its error before and after, on the 2025 validation period.
 - **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
 

@@ -58,12 +58,28 @@ jobs:
     # On main, cd.yml does the same and then publishes the image.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: cp .env.example .env
       # Builds the image and starts everything. It fails when a service does not become healthy.
       - run: make start
       - run: make smoke-test
+      - name: Install kind
+        run: |
+          curl --fail --silent --show-error --location --output kind \
+            https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "$KIND_SHA256  kind" | sha256sum --check
+          sudo install kind /usr/local/bin/kind && rm kind
+        env:
+          KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      # The same image in Kubernetes. The drill fails when one request fails.
+      - run: make cluster
+      - run: make smoke-test ADDRESS=http://localhost:8080
+      - run: make cluster-drill
       - if: failure()
-        run: docker compose -p gridcast logs --tail 50
+        run: |
+          docker compose -p gridcast logs --tail 50
+          kubectl --kubeconfig .kube/config describe pods || true
+          kubectl --kubeconfig .kube/config logs --selector app=api --tail 50 || true
