@@ -28,6 +28,9 @@ Prices are for Frankfurt in December 2026, from the public price lists of AWS, w
 |---|---|---|
 | With a backup | 163 s | Both regions with their models, 4.8 GB of memory in use |
 | Without a backup, only Zurich | 186 s | Data downloaded, model trained and in use, tomorrow's forecast stored |
+| Without a backup, both regions, with 2 processors like the real server | 314 s | New York trained and in use. Zurich had a gate that no model can pass, so it started with the simple forecast |
+
+In the last one, New York was tested on 2025 instead of 2026, because we only use the 2026 test once.
 
 **The real run** (26 December 2026, Frankfurt, with a backup). The server was online for 11 minutes, for about 2 cents:
 

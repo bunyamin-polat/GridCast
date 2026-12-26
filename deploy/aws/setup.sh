@@ -59,7 +59,14 @@ if [ -n "$BACKUP_FROM" ]; then
 else
   for file in configs/regions/*.yaml; do
     region=$(basename "$file" .yaml)
-    make data train promote REGION="$region"
+    make data REGION="$region"
+    # Without a good enough model, this region uses the simple rule, and everything else still works.
+    if make train REGION="$region"; then
+      make promote REGION="$region"
+    else
+      echo "The model for $region did not pass. Its forecasts are the same hour in an earlier week."
+      make forecast REGION="$region"
+    fi
   done
 fi
 share_data
