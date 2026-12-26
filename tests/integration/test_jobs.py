@@ -10,7 +10,12 @@ import pytest
 from gridcast.adapters.forecast_store import open_store
 from gridcast.core.calendar import hours_in_days
 from gridcast.jobs import sources
-from gridcast.jobs.forecasting import run_backfill, run_comparison, run_forecast
+from gridcast.jobs.forecasting import (
+    read_forecasts_to_compare,
+    run_backfill,
+    run_comparison,
+    run_forecast,
+)
 from gridcast.jobs.retraining import needs_new_model, run_retraining
 from gridcast.jobs.training import run_training
 
@@ -134,6 +139,17 @@ def test_late_demand_is_compared_even_after_a_new_model_came(
 
     days = query(world, "SELECT day, hours, expected_error FROM daily_errors")
     assert days == [(TODAY + timedelta(days=1), 24, 100)]
+
+
+def test_an_hour_that_never_arrives_does_not_make_every_day_slower(make_world: MakeWorld) -> None:
+    world = make_world("new_york", TODAY)
+    world.train_champion()
+    make_forecast(world, TODAY)  # its demand is never compared
+
+    world.now += timedelta(days=30)
+    assert len(read_forecasts_to_compare(world.config)) == 24
+    world.now += timedelta(days=60)
+    assert read_forecasts_to_compare(world.config).empty
 
 
 def test_corrected_demand_replaces_the_first_value(make_world: MakeWorld) -> None:

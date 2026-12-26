@@ -30,7 +30,8 @@ def forecast_flow(region: str) -> None:
     run_job("forecast", run_forecast, load_config(region))
 
 
-@flow(name="compare", retries=2, retry_delay_seconds=300, timeout_seconds=600)
+# As long as the retraining, because it can start one.
+@flow(name="compare", retries=2, retry_delay_seconds=300, timeout_seconds=1800)
 def compare_flow(region: str) -> None:
     """Compare stored forecasts with actual demand. Bad weeks start a new competition."""
     config = load_config(region)

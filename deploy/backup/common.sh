@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../.."
 
 compose() { docker compose --env-file .env --file deploy/compose/compose.yaml "$@"; }
 
-BACKUP_DIR=${BACKUP_DIR:-$(sed -n 's/^BACKUP_DIR=//p' .env)}
+# In .env the folder stands in quotes, because names such as "My Drive" have a space.
+BACKUP_DIR=${BACKUP_DIR:-$(sed -n -E "s/^BACKUP_DIR=[\"']?([^\"']*)[\"']?[[:space:]]*$/\1/p" .env)}
 BACKUP_DIR=${BACKUP_DIR:-data/backups}
 DATABASES="gridcast mlflow"
 

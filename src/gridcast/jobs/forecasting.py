@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 # Real demand of the newest days is read again every time, because it can still be corrected.
 DAYS_TO_REPEAT = 14
+# Demand that has not arrived after this many days will never come. We stop asking for it.
+DAYS_TO_WAIT = 60
 
 
 def run_forecast(config: Config) -> None:
@@ -250,7 +252,10 @@ def read_forecasts_to_compare(config: Config) -> pd.DataFrame:
     with open_store(config.region.key, **config.database.model_dump()) as store:
         waiting = store.read_first_waiting()
         if waiting is not None:
-            first = min(first, waiting.astimezone(config.timezone).date())
+            oldest = max(
+                waiting.astimezone(config.timezone).date(), last - timedelta(days=DAYS_TO_WAIT)
+            )
+            first = min(first, oldest)
         hours = hours_in_days(first, last, config.timezone)
         return store.read(hours[0], hours[-1] + pd.Timedelta(hours=1))
 
