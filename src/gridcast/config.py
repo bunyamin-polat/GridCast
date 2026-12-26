@@ -91,6 +91,8 @@ class Weather(Point):
 
 
 class Backtest(_Settings):
+    # Blocks before the validation period. They only show how large the errors usually are.
+    earlier_block_starts: tuple[date, ...] = Field(min_length=1)
     block_starts: tuple[date, ...] = Field(min_length=1)
     gap_hours: int
 
@@ -211,6 +213,11 @@ class Config(_Settings):
             raise ValueError("backtest blocks must be in time order")
         if starts[0] != validation.start or starts[-1] > validation.end:
             raise ValueError("backtest blocks must cover exactly the validation period")
+        earlier = self.backtest.earlier_block_starts
+        if list(earlier) != sorted(set(earlier)):
+            raise ValueError("the earlier backtest blocks must be in time order")
+        if earlier[0] <= self.split.train.start or earlier[-1] >= validation.start:
+            raise ValueError("the earlier backtest blocks must be inside the training period")
         return self
 
     @model_validator(mode="after")

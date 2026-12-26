@@ -19,6 +19,10 @@ class HourForecast(BaseModel):
     time: dt.datetime = Field(description="Start of the hour, in local time")
     forecast_mwh: float
     temperature_c: float | None = Field(description="Weather forecast. Empty for a fallback")
+    low_mwh: float | None = Field(
+        description="8 out of 10 times, the real value is between this and `high_mwh`"
+    )
+    high_mwh: float | None
 
 
 class DayForecastResponse(BaseModel):

@@ -116,7 +116,10 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
             update={
                 "split": SPLIT,
                 "backtest": base.backtest.model_copy(
-                    update={"block_starts": (SPLIT.validation.start,)}
+                    update={
+                        "earlier_block_starts": (date(2026, 5, 1), date(2026, 6, 1)),
+                        "block_starts": (SPLIT.validation.start,),
+                    }
                 ),
                 "demand": base.demand.model_copy(update={"period": saved}),
                 "weather": base.weather.model_copy(

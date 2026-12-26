@@ -81,6 +81,7 @@ figcaption strong { color: var(--ink); margin-right: auto; }
 .key.actual::before { border-top: 6px solid var(--past); }
 .key.before::before { border-top: 3px dotted var(--quiet); border-radius: 0; }
 .panel .key.ours::before { border-color: var(--sky); }
+.key.range::before { border-top: 12px solid var(--sky); opacity: 0.4; }
 .key.usual::before { border-top: 3px dotted var(--pale); border-radius: 0; }
 
 .chart { position: relative; overflow: hidden; }
@@ -100,6 +101,7 @@ path.actual { stroke: var(--past); stroke-width: 6; }
 path.before, path.usual { stroke: var(--quiet); stroke-width: 2; stroke-dasharray: 2 6; }
 path.usual { stroke: var(--pale); }
 path.area { fill: url(#glow); stroke: none; }
+path.range { fill: var(--sky); fill-opacity: 0.26; stroke: none; }
 path.between { fill: var(--blue); fill-opacity: 0.14; stroke: none; }
 path.warmth { stroke: var(--pale); stroke-width: 2; }
 circle.warmth { fill: var(--pale); }

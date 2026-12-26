@@ -17,6 +17,12 @@ search:
       reg_lambda: [1, 10]
   two_step: *trees
 
+backtest:
+  # Before the validation period, the model also forecasts these blocks. Together they show how
+  # large the errors usually are, for the range around each forecast.
+  earlier_block_starts:
+    [2023-01-01, 2023-04-01, 2023-07-01, 2023-10-01, 2024-01-01, 2024-04-01, 2024-07-01, 2024-10-01]
+
 evaluation:
   # The hottest and coldest 5% of days are checked on their own.
   extreme_share: 0.05

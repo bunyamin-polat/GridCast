@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { askScenario, type Forecast, type Scenario } from './api'
-import { curve, type Point, useChart } from './chart'
+import { band, curve, type Point, useChart } from './chart'
 import { Grid, HourLabels } from './ChartParts'
 import { average, number, percent } from './format'
 import { REGION_TEXT } from './text'
@@ -107,7 +107,7 @@ function Compared({ forecast, answer, label }: { forecast: Forecast; answer: Sce
   const chart = useChart(usual.length, values, SIZE)
   const { frame, width, height, x, y } = chart
   const points = (list: number[]) => list.map((value, index): Point => [x(index), y(value)])
-  const between = `${curve(points(changed))}${curve(points(usual).toReversed()).replace('M', 'L')}Z`
+  const between = band(points(changed), points(usual))
 
   return (
     <figure>

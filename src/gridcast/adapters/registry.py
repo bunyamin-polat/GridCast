@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
-from xgboost import XGBModel
+from xgboost import XGBModel, XGBRegressor
 
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 CHALLENGER = "challenger"  # passed the quality gate and waits for a decision
 CHAMPION = "champion"  # the model in use
 PREVIOUS = "previous"  # the champion before this one, to go back to
+RANGE_FILE = "error_range.json"  # stored next to each model: how far off its forecasts usually are
 SHADOW = "shadow"  # forecasts in the background, and nobody sees the result
 
 # MLflow only loads types that we name here, so a changed file cannot run code.
@@ -138,6 +139,21 @@ class Registry:
             version, tags = saved["version"], saved["tags"]
             logger.warning("MLflow is not available, using the saved copy of version %s", version)
         return RegisteredModel(version, tags, _load_files(str(folder / version)))
+
+    def load_range(self, version: str, folder: Path) -> XGBRegressor | None:
+        """Load the small model for the range around the forecasts. Older versions have none.
+
+        `folder` is the one of `load_champion`. The file is copied there once.
+        """
+        copy = folder / version / RANGE_FILE
+        if not copy.exists():
+            run_id = self._client.get_model_version(self._name, version).run_id
+            if RANGE_FILE not in {file.path for file in self._client.list_artifacts(run_id)}:
+                return None
+            self._client.download_artifacts(run_id, RANGE_FILE, str(copy.parent))
+        model = XGBRegressor()
+        model.load_model(copy)
+        return model
 
     def metrics(self, version: str) -> dict[str, float]:
         """Return the results that were recorded when this version was trained."""

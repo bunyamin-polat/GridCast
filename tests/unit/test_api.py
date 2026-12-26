@@ -39,6 +39,8 @@ class FakeStore:
                 "source": "fallback" if number < self.fallback_hours else "model",
                 "model_version": "3",
                 "temperature_c": 4.5,
+                "low_mwh": 14_000.04 if number else None,
+                "high_mwh": 16_000.0 if number else None,
                 "issue_time": forecast_time(DAY, CONFIG.timezone).to_pydatetime(),
             }
             for number, time in enumerate(HOURS)
@@ -128,6 +130,8 @@ def test_forecast_has_every_hour_in_local_time() -> None:
     assert answer["hours"][1]["time"] == "2025-11-02T01:00:00-04:00"
     assert answer["hours"][2]["time"] == "2025-11-02T01:00:00-05:00"
     assert answer["hours"][0]["forecast_mwh"] == 15_000.0
+    # An old forecast has no range.
+    assert (answer["hours"][0]["low_mwh"], answer["hours"][1]["low_mwh"]) == (None, 14_000.0)
     assert answer["issued_at"] == "2025-11-01T10:00:00-04:00"
     assert (answer["source"], answer["model_version"]) == ("model", "3")
 

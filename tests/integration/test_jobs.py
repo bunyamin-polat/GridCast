@@ -12,6 +12,7 @@ from gridcast.core.calendar import hours_in_days
 from gridcast.jobs import sources
 from gridcast.jobs.forecasting import run_backfill, run_comparison, run_forecast
 from gridcast.jobs.retraining import needs_new_model, run_retraining
+from gridcast.jobs.training import run_training
 
 BOTH_REGIONS = pytest.mark.parametrize("region", ["new_york", "zurich"])
 MakeWorld = Callable[[str, date], Any]
@@ -59,8 +60,31 @@ def test_the_daily_forecast_is_stored_for_every_hour_of_tomorrow(
     assert saved["model_version"].unique().tolist() == [version]
     real = world.demand(TODAY + timedelta(days=1), TODAY + timedelta(days=1))["demand_mwh"]
     assert (saved["forecast_mwh"] - real).abs().mean() < 0.1 * real.mean()
+    # This version has no model for the range. That must not stop the forecast.
+    assert query(world, "SELECT count(low_mwh) FROM forecasts") == [(0,)]
     assert query(world, "SELECT count(*) FROM forecast_inputs") == [(24,)]
     assert query(world, "SELECT count(*) FROM demand_arrivals") == [(1,)]
+
+
+def test_a_range_comes_with_the_forecast(make_world: MakeWorld) -> None:
+    world = make_world("new_york", TODAY)
+    world.change_day = TODAY + timedelta(days=30)
+    run_training(world.config)
+    world.registry.promote()
+    make_forecast(world, TODAY)
+
+    tomorrow = TODAY + timedelta(days=1)
+    hours = hours_in_days(tomorrow, tomorrow, world.config.timezone)
+    with open_store("new_york", **world.config.database.model_dump()) as store:
+        rows = store.read_rows(hours[0], hours[-1] + pd.Timedelta(hours=1))
+        assert store.read_share_in_range(hours[0]) is None  # nothing is known yet
+    assert len(rows) == 24
+    assert all(row["low_mwh"] <= row["forecast_mwh"] <= row["high_mwh"] for row in rows)
+
+    world.now += timedelta(days=3)
+    run_comparison(world.config)
+    with open_store("new_york", **world.config.database.model_dump()) as store:
+        assert 0 <= store.read_share_in_range(hours[0]) <= 1
 
 
 def test_without_weather_the_simple_forecast_is_stored(

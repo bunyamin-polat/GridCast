@@ -13,6 +13,8 @@ const hours = (base: number) =>
     time: `2026-12-26T${String(hour).padStart(2, '0')}:00:00+01:00`,
     forecast_mwh: hour === 18 ? base * 1.5 : base,
     temperature_c: 5,
+    low_mwh: base * 0.9,
+    high_mwh: base * 1.6,
   }))
 
 const MADE = { model_version: '1', issued_at: '2026-12-25T10:00:00+01:00' }
@@ -227,4 +229,22 @@ test('past weeks and days show the forecast next to real use', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Earlier day' }))
   expect(screen.getByRole('heading', { name: 'Thursday 17 December' })).toBeTruthy()
+})
+
+test('shows the likely range, and works without one', async () => {
+  const { unmount } = render(<App />)
+  expect(await screen.findByText(/true 8 out of 10 times/)).toBeTruthy()
+  expect(screen.getByText('likely 180 to 320')).toBeTruthy()
+  unmount()
+
+  const usual = answer
+  answer = (address, body) => {
+    const reply = usual(address, body)
+    if (!address.startsWith('/forecast')) return reply
+    const old = hours(200).map((hour) => ({ ...hour, low_mwh: null, high_mwh: null }))
+    return { body: { ...(reply.body as object), hours: old } }
+  }
+  render(<App />)
+  await screen.findByRole('heading', { level: 1 })
+  expect(screen.queryByText(/8 out of 10/)).toBeNull()
 })

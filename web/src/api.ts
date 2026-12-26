@@ -2,7 +2,14 @@
 
 export type Region = { key: string; name: string; timezone: string }
 
-type Hour = { time: string; forecast_mwh: number; temperature_c: number | null }
+type Hour = {
+  time: string
+  forecast_mwh: number
+  temperature_c: number | null
+  /** The real value is between these two 8 out of 10 times. Forecasts of the simple rule have no range. */
+  low_mwh: number | null
+  high_mwh: number | null
+}
 
 export type Forecast = {
   date: string
