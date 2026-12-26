@@ -3,9 +3,6 @@ import { type KnownHour, readHistory } from './api'
 import { axis, curveWithGaps, type Point, useWidth } from './chart'
 import { average, clock, day, longDay, number, percent } from './format'
 
-// The daily forecasts started on 25 December 2026, for the day after.
-const LAST_DAY_BEFORE_START = '2026-12-25'
-
 type Length = 'week' | 'day'
 
 /** What we forecast for a past week or day, next to what really happened. */
@@ -69,8 +66,7 @@ export function Past({ region, lastWeek }: { region: string; lastWeek: KnownHour
       <PastChart key={`${length} ${first}`} hours={shown.flatMap((one) => one.hours)} />
       <p className="hint">
         {back === 0 && `${longDay(last)} is the newest day with known data. `}
-        {first <= LAST_DAY_BEFORE_START &&
-          `Forecasts for days up to ${longDay(LAST_DAY_BEFORE_START)} 2026 were calculated later, with only what was known at 10:00 on the day before.`}
+        {calculatedLater(shown)}
       </p>
     </div>
   )
@@ -104,6 +100,17 @@ function Summary({ hours, oneDay }: { hours: KnownHour[]; oneDay: boolean }) {
       </div>
     </dl>
   )
+}
+
+/** Some days have no forecast from the day before, so it was calculated afterwards. */
+function calculatedLater(days: ReturnType<typeof splitDays>): string {
+  const later = days.filter((one) => one.hours.some((hour) => hour.calculated_later)).map((one) => longDay(one.date))
+  if (later.length === 0) return ''
+  const which =
+    later.length === days.length
+      ? 'These forecasts were'
+      : `The forecast for ${new Intl.ListFormat('en-GB').format(later)} was`
+  return `${which} calculated later, with only what was known at 10:00 on the day before.`
 }
 
 const withDemand = (hours: KnownHour[]) =>

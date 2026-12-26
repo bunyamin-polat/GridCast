@@ -39,7 +39,7 @@ make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200)
 make train   # train the final model, test it, run the quality gate and record it
 make promote # put the model that passed the gate in use, and forecast tomorrow with it
 make forecast # forecast tomorrow and store it in Postgres
-make backfill # forecast past days as if it were that morning
+make backfill # forecast past days without a forecast, as if it were that morning
 make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
 make challenge # compare changed features or settings with the model in use

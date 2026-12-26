@@ -26,18 +26,20 @@ const PERFORMANCE = {
   simple_error_share: 0.048,
   simple_weeks_back: 2,
   last_week: [
-    { time: '2026-12-12T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 },
-    { time: '2026-12-12T01:00:00+01:00', forecast_mwh: 220, demand_mwh: null },
-    { time: '2026-12-12T02:00:00+01:00', forecast_mwh: 230, demand_mwh: 240 },
+    { time: '2026-12-12T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210, calculated_later: true },
+    { time: '2026-12-12T01:00:00+01:00', forecast_mwh: 220, demand_mwh: null, calculated_later: true },
+    { time: '2026-12-12T02:00:00+01:00', forecast_mwh: 230, demand_mwh: 240, calculated_later: true },
   ],
 }
 
-/** Nine days. The forecast is always 200, and real use is 200 plus the day of the month. */
+/** Nine days. The forecast is always 200, and real use is 200 plus the day of the month. The real
+ *  daily forecasts start on the 17th. */
 const HISTORY = Array.from({ length: 9 }, (_, index) => index + 10).flatMap((date) =>
   hours(200).map(({ time }) => ({
     time: time.replace('-26T', `-${date}T`),
     forecast_mwh: 200,
     demand_mwh: 200 + date,
+    calculated_later: date < 17,
   })),
 )
 
@@ -160,12 +162,21 @@ test('a problem with the API gives a clear message', async () => {
 
 test('says which forecasts were calculated later', async () => {
   render(<App />)
-  expect(await screen.findByText(/up to 25 December 2026 were calculated later/)).toBeTruthy()
+  // The newest week is 12 to 18 December.
+  expect(
+    await screen.findByText(
+      /The forecast for 12 December, 13 December, 14 December, 15 December and 16 December was calculated later/,
+    ),
+  ).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier week' }))
+  expect(screen.getByText(/^These forecasts were calculated later/)).toBeTruthy()
 })
 
 test('does not say it once all shown days are real daily forecasts', async () => {
   const usual = answer
-  const week = [{ time: '2026-12-26T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210 }]
+  const week = [
+    { time: '2026-12-26T00:00:00+01:00', forecast_mwh: 200, demand_mwh: 210, calculated_later: false },
+  ]
   answer = (address, body) =>
     address.startsWith('/performance')
       ? { body: { ...PERFORMANCE, last_week: week } }
@@ -183,6 +194,7 @@ test('the average day is only drawn when every hour of it is known', async () =>
     time: time.replace('-26T', '-18T'),
     forecast_mwh,
     demand_mwh: forecast_mwh,
+    calculated_later: false,
   }))
   answer = (address, body) =>
     address.startsWith('/performance') ? { body: { ...PERFORMANCE, last_week: week } } : usual(address, body)

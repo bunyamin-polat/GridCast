@@ -1,0 +1,168 @@
+"""Runs the daily jobs from start to end, with a real database and a real model registry."""
+
+from collections.abc import Callable
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from gridcast.adapters.forecast_store import open_store
+from gridcast.core.calendar import hours_in_days
+from gridcast.jobs import sources
+from gridcast.jobs.forecasting import run_backfill, run_comparison, run_forecast
+
+BOTH_REGIONS = pytest.mark.parametrize("region", ["new_york", "zurich"])
+MakeWorld = Callable[[str, date], Any]
+TODAY = date(2026, 10, 20)
+
+pytestmark = pytest.mark.usefixtures("_schema")
+
+
+def query(world: Any, statement: str) -> list[tuple]:  # noqa: ANN401
+    with open_store(world.config.region.key, **world.config.database.model_dump()) as store:
+        cursor = store._connection.execute(statement)
+        return cursor.fetchall() if cursor.description else []
+
+
+def read_day(world: Any, day: date) -> pd.DataFrame:  # noqa: ANN401
+    hours = hours_in_days(day, day, world.config.timezone)
+    with open_store(world.config.region.key, **world.config.database.model_dump()) as store:
+        return store.read(hours[0], hours[-1] + pd.Timedelta(hours=1))
+
+
+def make_forecast(world: Any, day: date) -> None:  # noqa: ANN401
+    """Make the forecast on `day` for the day after, and store it in the evening of `day`."""
+    world.now = datetime.combine(day, time(12), tzinfo=world.config.timezone)
+    run_forecast(world.config)
+    query(
+        world,
+        "UPDATE forecasts SET saved_at = issue_time + interval '1 hour' WHERE saved_at"
+        " > now() - interval '1 minute'",
+    )
+
+
+@BOTH_REGIONS
+def test_the_daily_forecast_is_stored_for_every_hour_of_tomorrow(
+    make_world: MakeWorld, region: str
+) -> None:
+    world = make_world(region, TODAY)
+    world.change_day = TODAY + timedelta(days=30)  # people behave as before
+    version = world.train_champion()
+
+    run_forecast(world.config)
+
+    saved = read_day(world, TODAY + timedelta(days=1))
+    assert len(saved) == 24
+    assert saved["source"].unique().tolist() == ["model"]
+    assert saved["model_version"].unique().tolist() == [version]
+    real = world.demand(TODAY + timedelta(days=1), TODAY + timedelta(days=1))["demand_mwh"]
+    assert (saved["forecast_mwh"] - real).abs().mean() < 0.1 * real.mean()
+    assert query(world, "SELECT count(*) FROM forecast_inputs") == [(24,)]
+    assert query(world, "SELECT count(*) FROM demand_arrivals") == [(1,)]
+
+
+def test_without_weather_the_simple_forecast_is_stored(
+    make_world: MakeWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = make_world("new_york", TODAY)
+    world.train_champion()
+
+    def fail(*_: object, **__: object) -> None:
+        raise ConnectionError("the weather service is down")
+
+    monkeypatch.setattr(sources, "_load_all_points", fail)
+    run_forecast(world.config)
+
+    saved = read_day(world, TODAY + timedelta(days=1))
+    assert (len(saved), saved["source"].unique().tolist()) == (24, ["fallback"])
+    problems = query(world, "SELECT DISTINCT problem FROM forecasts")
+    assert problems == [("ConnectionError: the weather service is down",)]
+
+
+@BOTH_REGIONS
+def test_late_demand_is_compared_even_after_a_new_model_came(
+    make_world: MakeWorld, region: str
+) -> None:
+    """A new model has no days of its own yet, but the forecasts before it still wait."""
+    world = make_world(region, TODAY)
+    world.train_champion()
+    make_forecast(world, TODAY)
+    run_comparison(world.config)  # nothing is known about tomorrow yet
+    assert query(world, "SELECT count(*) FROM daily_errors") == [(0,)]
+
+    # The next day, a model that was trained until yesterday comes into use.
+    world.now += timedelta(days=1)
+    registry = world.registry
+    champion = registry.find("champion")
+    registry._client.set_model_version_tag(
+        world.config.registry.model_name,
+        champion,
+        "trained_until",
+        (world.now.date() - timedelta(days=1)).isoformat(),
+    )
+    run_comparison(world.config)
+
+    # Demand arrives a day later in New York and more than a week later in Zurich.
+    world.now += timedelta(days=9)
+    run_comparison(world.config)
+
+    days = query(world, "SELECT day, hours, expected_error FROM daily_errors")
+    assert days == [(TODAY + timedelta(days=1), 24, 100)]
+
+
+def test_corrected_demand_replaces_the_first_value(make_world: MakeWorld) -> None:
+    world = make_world("new_york", TODAY)
+    world.change_day = TODAY + timedelta(days=30)
+    world.train_champion()
+    make_forecast(world, TODAY)
+    world.now += timedelta(days=3)
+    run_comparison(world.config)
+    before = query(world, "SELECT sum(demand_mwh) FROM actuals")
+
+    world.change_day = TODAY  # the source now says that people used more
+    run_comparison(world.config)
+
+    assert query(world, "SELECT sum(demand_mwh) FROM actuals") > before
+
+
+def test_a_forecast_made_in_time_is_never_replaced_later(make_world: MakeWorld) -> None:
+    world = make_world("new_york", TODAY)
+    world.train_champion()
+    make_forecast(world, TODAY)
+    tomorrow = TODAY + timedelta(days=1)
+    first = read_day(world, tomorrow)
+    inputs = query(world, "SELECT * FROM forecast_inputs ORDER BY target_time")
+
+    # Three days later, another model calculates all past days again.
+    world.now += timedelta(days=3)
+    world.change_day = TODAY - timedelta(days=30)
+    world.train_champion()
+    run_backfill(world.config)
+
+    pd.testing.assert_frame_equal(read_day(world, tomorrow), first)
+    after = query(
+        world,
+        "SELECT * FROM forecast_inputs WHERE issue_time = (SELECT min(issue_time) FROM forecasts"
+        " WHERE saved_at < issue_time + interval '14 hours') ORDER BY target_time",
+    )
+    assert after == inputs
+    # The other days had no forecast, so they are calculated now.
+    assert len(read_day(world, TODAY + timedelta(days=2))) == 24
+    hours = hours_in_days(tomorrow, tomorrow + timedelta(days=1), world.config.timezone)
+    run_comparison(world.config)
+    with open_store("new_york", **world.config.database.model_dump()) as store:
+        known = store.read_known_hours(hours[0], hours[-1] + pd.Timedelta(hours=1))
+    assert [row["calculated_later"] for row in known] == [False] * 24 + [True] * 24
+
+
+def test_without_forecasts_there_is_nothing_to_compare(
+    make_world: MakeWorld, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    world = make_world("zurich", TODAY)
+    world.train_champion()
+
+    run_comparison(world.config)
+
+    assert "no forecasts" in caplog.text

@@ -110,6 +110,9 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
     """Return a function that builds the world of one region, on the given day at noon."""
     monkeypatch.chdir(tmp_path)  # MLflow writes the model files here
     monkeypatch.setenv("CODE_VERSION", "test")
+    # MLflow starts a new Python for each model to find out which packages it needs. That takes
+    # most of the time and says nothing about our jobs. test_registry.py does it for real.
+    monkeypatch.setattr("mlflow.models.infer_pip_requirements", lambda *_, fallback: fallback)
 
     def make(region: str, day: date) -> World:
         base = load_config(region, CONFIGS)

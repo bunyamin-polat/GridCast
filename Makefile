@@ -70,7 +70,7 @@ rollback: .env  ## Go back to the model that was in use before, and forecast tom
 forecast:  ## Forecast tomorrow and store it in Postgres (needs `make up`)
 	uv run --env-file .env python -m gridcast.cli forecast --region $(REGION)
 
-backfill:  ## Forecast past days the model has not seen, as if it were that morning
+backfill:  ## Forecast past days without a forecast, as if it were that morning
 	uv run --env-file .env python -m gridcast.cli backfill --region $(REGION)
 
 compare:  ## Compare the stored forecasts with actual demand

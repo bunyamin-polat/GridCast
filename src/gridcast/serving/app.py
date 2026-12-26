@@ -124,6 +124,7 @@ def create_app(
                 time=row["time"].astimezone(config.timezone),
                 forecast_mwh=round(row["forecast_mwh"], 1),
                 demand_mwh=row["demand_mwh"],
+                calculated_later=row["calculated_later"],
             )
             for row in rows
         ]

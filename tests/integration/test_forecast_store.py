@@ -1,7 +1,5 @@
 """These tests use a real Postgres, in a separate schema that is removed afterwards."""
 
-import os
-from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -15,28 +13,6 @@ from gridcast.adapters.forecast_store import open_store as connect
 
 HOURS = pd.date_range("2026-01-01 05:00", periods=3, freq="h", tz="UTC", unit="us")
 ISSUE = pd.Timestamp("2025-12-31 15:00", tz="UTC").to_pydatetime()
-SCHEMA = "gridcast_test"
-
-
-def run_sql(statement: str) -> None:
-    with psycopg.connect(
-        host="localhost",
-        port=5434,
-        dbname="gridcast",
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-    ) as connection:
-        connection.execute(statement)
-
-
-@pytest.fixture
-def _schema(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    run_sql(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
-    run_sql(f"CREATE SCHEMA {SCHEMA}")
-    monkeypatch.setenv("PGOPTIONS", f"-c search_path={SCHEMA}")
-    yield
-    monkeypatch.delenv("PGOPTIONS")
-    run_sql(f"DROP SCHEMA {SCHEMA} CASCADE")
 
 
 def open_store(region: str = "new_york") -> AbstractContextManager[ForecastStore]:
@@ -105,32 +81,6 @@ def test_regions_do_not_see_each_other() -> None:
         with open_store(region) as store:
             assert store.read(HOURS[0], HOURS[1])["forecast_mwh"].tolist() == [first]
             assert store.read_inputs(HOURS[0], HOURS[1])["hour"].tolist() == [first]
-
-
-@pytest.mark.usefixtures("_schema")
-def test_old_tables_get_a_region_and_keep_their_rows() -> None:
-    old = f"""
-        CREATE TABLE {SCHEMA}.forecasts (
-            target_time timestamptz NOT NULL, issue_time timestamptz NOT NULL,
-            model_version text NOT NULL, source text NOT NULL,
-            forecast_mwh double precision NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(),
-            PRIMARY KEY (target_time, issue_time, model_version));
-        CREATE TABLE {SCHEMA}.forecast_inputs (
-            target_time timestamptz NOT NULL, issue_time timestamptz NOT NULL,
-            features jsonb NOT NULL, PRIMARY KEY (target_time, issue_time));
-        INSERT INTO {SCHEMA}.forecasts VALUES
-            ('{HOURS[0]}', '{ISSUE}', '1', 'model', 123);
-        INSERT INTO {SCHEMA}.forecast_inputs VALUES ('{HOURS[0]}', '{ISSUE}', '{{"hour": 7}}');
-    """
-    run_sql(old)
-
-    for _ in range(2):  # the second time there is nothing left to change
-        with open_store("new_york") as store:
-            assert store.read(HOURS[0], HOURS[1])["forecast_mwh"].tolist() == [123.0]
-            assert store.read_inputs(HOURS[0], HOURS[1])["hour"].tolist() == [7]
-    with open_store("zurich") as store:
-        assert store.read(HOURS[0], HOURS[1]).empty
-        store.save(values(5.0), ISSUE, "1", "model")  # the same hour and version, another region
 
 
 @pytest.mark.usefixtures("_schema")

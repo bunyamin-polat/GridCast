@@ -18,6 +18,7 @@ from gridcast.training.backtest import Model, select_inputs
 logger = logging.getLogger(__name__)
 
 MODEL, FALLBACK = "model", "fallback"
+NAIVE = "naive"  # stored in place of a model version
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ def forecast_day(
         logger.exception("the model could not make a forecast for %s, using the fallback", day)
         problem = f"{type(error).__name__}: {error}"
         simple = naive_forecast(known, hours, config.features.safe_lag_hours)
-        return DayForecast(issue_time, simple, "naive", FALLBACK, problem)
+        return DayForecast(issue_time, simple, NAIVE, FALLBACK, problem)
     return DayForecast(issue_time, values, version, MODEL, features=features)
 
 

@@ -12,7 +12,12 @@ export type Forecast = {
   hours: Hour[]
 }
 
-export type KnownHour = { time: string; forecast_mwh: number; demand_mwh: number | null }
+export type KnownHour = {
+  time: string
+  forecast_mwh: number
+  demand_mwh: number | null
+  calculated_later: boolean
+}
 
 export type Performance = {
   recent_average_mwh: number

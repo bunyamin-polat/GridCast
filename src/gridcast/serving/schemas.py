@@ -36,6 +36,9 @@ class KnownHour(BaseModel):
     time: dt.datetime
     forecast_mwh: float
     demand_mwh: float | None = Field(description="Empty when the source has no value")
+    calculated_later: bool = Field(
+        description="The forecast was made after the day, with what was known the day before"
+    )
 
 
 class PerformanceResponse(BaseModel):
