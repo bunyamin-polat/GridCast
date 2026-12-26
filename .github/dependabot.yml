@@ -17,3 +17,6 @@ updates:
     directory: /
     schedule: { interval: monthly }
     groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: terraform
+    directory: /deploy/aws
+    schedule: { interval: monthly }

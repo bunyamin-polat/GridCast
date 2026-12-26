@@ -147,6 +147,33 @@ make cluster-down   # remove the cluster (the data stays)
 
 In the drill, no request failed, and going back to the old version took less than 10 seconds. GridCast does not need Kubernetes at its size, see [decision 15](adr/0015-the-api-on-kubernetes.md). To look around yourself, use `kubectl --kubeconfig .kube/config get pods`.
 
+## In your own AWS account
+
+`make cloud-up` runs the whole project on one server in AWS: the page, the API, the daily jobs, MLflow, Prefect and Grafana. See [decision 22](adr/0022-the-whole-project-on-one-server.md).
+
+**It costs money: about 2.10 US dollars per day in Frankfurt, without tax.** The server deletes itself after 72 hours, in case you forget it.
+
+You need [Terraform](https://developer.hashicorp.com/terraform/install), the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with a login to your account, and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+
+```bash
+make cloud-up     # lists everything and waits for your "yes"
+make cloud-log    # watch the server, until it says "GridCast is ready"
+make cloud-open   # the page on http://localhost:18000, MLflow on 15001, Prefect on 14200, Grafana on 13000
+make cloud-down   # delete everything again
+```
+
+The server downloads the data and trains its own models. To start with your own forecasts and models instead, use a backup: `make cloud-up BACKUP=data/backups/20261226T132117Z`.
+
+Settings go into `deploy/aws/terraform.tfvars`, which is never committed:
+
+```hcl
+alert_email = "you@example.com" # a message at 5 and at 10 dollars per month
+hours       = 24                # delete the server earlier
+region      = "eu-central-2"    # Zurich, about 10% more expensive
+```
+
+**After `make cloud-down`,** look at the EC2 and S3 pages of your account once. Nothing with the tag `Project = gridcast` should be left.
+
 ## From code to a running image
 
 - **Every pull request:** lint, tests, database tests, web page tests, and a check of the running Docker image, also in Kubernetes.

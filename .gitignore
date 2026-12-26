@@ -25,3 +25,9 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Terraform: the state can hold secrets, and the settings are personal
+/deploy/aws/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
