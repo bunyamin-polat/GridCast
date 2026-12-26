@@ -66,6 +66,8 @@ jobs:
       # Builds the image and starts everything. It fails when a service does not become healthy.
       - run: make start
       - run: make smoke-test
+      - name: Make a backup, lose the data and restore it
+        run: deploy/backup/drill.sh
       - name: Install kind
         run: |
           curl --fail --silent --show-error --location --output kind \

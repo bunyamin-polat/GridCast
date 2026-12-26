@@ -1,8 +1,9 @@
 [project]
 name = "gridcast"
 version = "0.1.0"
-description = "Day-ahead hourly electricity demand forecast for New York."
+description = "Day-ahead hourly electricity demand forecasts for New York State and the city of Zurich."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.165.2",
