@@ -40,11 +40,13 @@ def config(tmp_path: Path) -> Config:
         validation=Period(start=date(2025, 4, 1), end=date(2025, 4, 30)),
         test=Period(start=date(2025, 5, 1), end=date(2025, 5, 31)),
     )
-    parameters = {"xgboost": {"n_estimators": 60, "max_depth": 3}}
+    parameters = {"two_step": {"n_estimators": 60, "max_depth": 3}}
     return base.model_copy(
         update={
             "split": split,
-            "models": base.models.model_copy(update={"parameters": parameters}),
+            "models": base.models.model_copy(
+                update={"final": "two_step", "parameters": parameters}
+            ),
             "paths": base.paths.model_copy(update={"interim": tmp_path}),
         }
     )
@@ -76,7 +78,7 @@ def test_operator_is_compared_only_where_both_have_a_value(config: Config) -> No
     result = train_and_test(config)
     operator = result.test[["time"]].head(10).assign(operator_mwh=0.0)
 
-    comparison = compare_with_operator(result, operator, "xgboost")
+    comparison = compare_with_operator(result, operator, "two_step")
 
     assert comparison["hours"] == 10
     assert comparison["ours"] < comparison["operator"]

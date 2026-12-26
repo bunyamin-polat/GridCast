@@ -25,7 +25,7 @@ def config() -> Config:
     return BASE.model_copy(
         update={
             "split": BASE.split.model_copy(update={"train": train}),
-            "models": BASE.models.model_copy(update={"parameters": parameters}),
+            "models": BASE.models.model_copy(update={"final": "xgboost", "parameters": parameters}),
         }
     )
 

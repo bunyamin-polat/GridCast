@@ -9,7 +9,7 @@ from gridcast.core.gate import Check, check_against_naive, check_behaviour
 from gridcast.training.backtest import Model, fit, make_blocks, predict
 from gridcast.training.dataset import load_dataset
 from gridcast.training.evaluate import score_forecasts
-from gridcast.training.models import make_model
+from gridcast.training.models import make_model, model_from_config
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ def train_and_test(config: Config) -> FinalResult:
 
     models = {
         "naive": make_model("naive", {}, config.models.seed),
-        name: make_model(name, config.models.parameters[name], config.models.seed),
+        name: model_from_config(config),
     }
     forecasts = {key: predict(fit(model, train), test) for key, model in models.items()}
     scores = score_forecasts(
@@ -60,9 +60,8 @@ def train_for_use(config: Config) -> tuple[Model, list[Check]]:
     The newest data is the most useful for the next forecasts. The behaviour checks run again,
     because this is a new model.
     """
-    name = config.models.final
     dataset = load_dataset(config, config.split.train.start, config.split.test.end)
-    model = make_model(name, config.models.parameters[name], config.models.seed)
+    model = model_from_config(config)
     return fit(model, dataset), check_weather_response(model, config)
 
 

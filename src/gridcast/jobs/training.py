@@ -12,6 +12,7 @@ from gridcast.config import Config
 from gridcast.core.gate import Check
 from gridcast.core.quality import fingerprint
 from gridcast.training.backtest import TARGET, Block, feature_columns, make_blocks, run_backtest
+from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.dataset import load_dataset, load_tables
 from gridcast.training.evaluate import score_forecasts
 from gridcast.training.final import (
@@ -20,7 +21,7 @@ from gridcast.training.final import (
     train_and_test,
     train_for_use,
 )
-from gridcast.training.models import make_model
+from gridcast.training.models import model_from_config
 from gridcast.training.tune import tune
 
 logger = logging.getLogger(__name__)
@@ -43,13 +44,9 @@ def load_validation(config: Config) -> tuple[pd.DataFrame, list[Block]]:
 def run_validation(config: Config) -> None:
     """Compare the models on the validation period."""
     dataset, blocks = load_validation(config)
-    models = {"naive": {}, **config.models.parameters}
-    forecasts = {
-        name: run_backtest(
-            partial(make_model, name, parameters, config.models.seed), dataset, blocks
-        )
-        for name, parameters in models.items()
-    }
+    forecasts = {"naive": run_backtest(SeasonalNaive, dataset, blocks)}
+    for name in config.models.parameters:
+        forecasts[name] = run_backtest(partial(model_from_config, config, name), dataset, blocks)
     scores = score_forecasts(
         dataset,
         forecasts,

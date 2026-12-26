@@ -52,12 +52,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          chosen_model() {  # version, region
+            cd "$GITHUB_WORKSPACE/$1"
+            uv run python -c "from gridcast.config import load_config; print(load_config('$2').models.final)"
+          }
           cd after
           for report in data/reports/*/backtest.csv; do
             region=$(basename "$(dirname "$report")")
             echo "## $region"
             if [ -f "../before/$report" ]; then
-              uv run python -m gridcast.training.report "../before/$report" "$report"
+              uv run python -m gridcast.training.report "../before/$report" "$report" \
+                "$(chosen_model before "$region")" "$(chosen_model after "$region")"
             else
               echo "This region is new, so there is nothing to compare with yet."
             fi

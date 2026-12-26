@@ -31,6 +31,14 @@ CHALLENGER = "challenger"  # passed the quality gate and waits for a decision
 CHAMPION = "champion"  # the model in use
 PREVIOUS = "previous"  # the champion before this one, to go back to
 
+# MLflow only loads types that we name here, so a changed file cannot run code.
+TRUSTED = [
+    "numpy.dtype",
+    "gridcast.training.two_step.TwoStepModel",
+    "xgboost.core.Booster",
+    "xgboost.sklearn.XGBRegressor",
+]
+
 
 class RegistrySettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -83,10 +91,7 @@ class Registry:
             if isinstance(model, XGBModel):
                 info = mlflow.xgboost.log_model(model, **options)
             else:
-                # MLflow only loads types that we name here, so a changed file cannot run code.
-                info = mlflow.sklearn.log_model(
-                    model, skops_trusted_types=["numpy.dtype"], **options
-                )
+                info = mlflow.sklearn.log_model(model, skops_trusted_types=TRUSTED, **options)
         version = str(info.registered_model_version)
         for key, value in tags.items():
             self._client.set_model_version_tag(self._name, version, key, value)

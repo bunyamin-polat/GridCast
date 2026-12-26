@@ -10,8 +10,10 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from xgboost import XGBRegressor
 
+from gridcast.config import Config
 from gridcast.training.backtest import Model
 from gridcast.training.baseline import SeasonalNaive
+from gridcast.training.two_step import TwoStepModel
 
 Parameters = Mapping[str, float | int]
 
@@ -30,8 +32,23 @@ def make_model(name: str, parameters: Parameters, seed: int) -> Model:
             return RandomForestRegressor(**parameters, random_state=seed, n_jobs=-1)
         case "xgboost":
             return XGBRegressor(**parameters, random_state=seed)
+        case "two_step":
+            trees = dict(parameters)
+            limits = {key: trees.pop(key) for key in ("heating_below_c", "cooling_above_c")}
+            return TwoStepModel(XGBRegressor(**trees, random_state=seed), **limits)
         case _:
             raise ValueError(f"unknown model: {name}")
+
+
+def model_from_config(config: Config, name: str | None = None) -> Model:
+    """Create an untrained model with the settings of a region. By default, the chosen model."""
+    name = name or config.models.final
+    parameters = dict(config.models.parameters[name])
+    if name == "two_step":
+        # The same limits as for the features, so they are written down only once.
+        parameters["heating_below_c"] = config.features.heating_below_c
+        parameters["cooling_above_c"] = config.features.cooling_above_c
+    return make_model(name, parameters, config.models.seed)
 
 
 def _make_ridge(parameters: Parameters) -> Pipeline:
