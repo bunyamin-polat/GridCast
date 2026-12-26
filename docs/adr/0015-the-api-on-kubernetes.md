@@ -13,8 +13,8 @@ Status: accepted, 26 December 2026
 | Test | Result |
 |---|---|
 | A pod is deleted | No failed request |
-| A new version starts | No failed request, 7 seconds |
-| Going back to the old version | No failed request, 7 seconds (goal: under 5 minutes) |
+| A new version starts | No failed request, 7 to 9 seconds |
+| Going back to the old version | No failed request, 7 to 9 seconds (goal: under 5 minutes) |
 | A broken version is deployed | It never gets a request, the old pods keep answering |
 | The pods are busy | From 2 to 4 pods after about 60 seconds. The slowest 5% of answers went from 243 ms to 66 ms |
 

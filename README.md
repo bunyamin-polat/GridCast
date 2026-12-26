@@ -151,12 +151,13 @@ The API can also run in a small Kubernetes cluster on your own computer. You nee
 ```bash
 make cluster        # start the cluster and the API on http://localhost:8080
 make cluster-deploy # put a new version into the cluster, without a break
+make canary         # give a new version a part of the requests first, and only keep it when it is good
 make cluster-drill  # delete a pod, change the version and break one, and count failed requests
 make cluster-load   # keep the pods busy and watch the cluster start more of them
 make cluster-down   # remove the cluster (the data stays)
 ```
 
-In the drill, no request failed, and going back to the old version took 7 seconds. GridCast does not need Kubernetes at its size, see [decision 15](docs/adr/0015-the-api-on-kubernetes.md). To look around yourself, use `kubectl --kubeconfig .kube/config get pods`.
+In the drill, no request failed, and going back to the old version took less than 10 seconds. GridCast does not need Kubernetes at its size, see [decision 15](docs/adr/0015-the-api-on-kubernetes.md). To look around yourself, use `kubectl --kubeconfig .kube/config get pods`.
 
 ## Daily schedule
 
