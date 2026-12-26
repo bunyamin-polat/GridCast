@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS forecasts (
     PRIMARY KEY (region, target_time, issue_time, model_version)
 );
 ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS problem text;  -- why the fallback was used
+-- The real demand is between these two 8 out of 10 times. Empty for the fallback.
+ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS low_mwh double precision;
+ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS high_mwh double precision;
 
 -- What the model saw for each hour, so "what if" questions do not need new downloads.
 CREATE TABLE IF NOT EXISTS forecast_inputs (
@@ -154,12 +157,15 @@ LOCK = "SELECT pg_advisory_xact_lock(hashtext('gridcast tables'))"
 # Running the same forecast again replaces the rows instead of adding new ones.
 SAVE = """
 INSERT INTO forecasts
-    (region, target_time, issue_time, model_version, source, forecast_mwh, problem)
-VALUES (%s, %s, %s, %s, %s, %s, %s)
+    (region, target_time, issue_time, model_version, source, forecast_mwh, problem, low_mwh,
+     high_mwh)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (region, target_time, issue_time, model_version)
 DO UPDATE SET source = EXCLUDED.source,
               forecast_mwh = EXCLUDED.forecast_mwh,
               problem = EXCLUDED.problem,
+              low_mwh = EXCLUDED.low_mwh,
+              high_mwh = EXCLUDED.high_mwh,
               saved_at = now()
 """
 
@@ -186,10 +192,16 @@ VALUES (%s, %s, %s, %s)
 ON CONFLICT (region, target_time, issue_time) DO UPDATE SET features = EXCLUDED.features
 """
 
+# The range is read as JSON, because the first job of a new version adds its columns. Until then,
+# the API already runs, and the range is simply empty. The view stays as it is, so an older
+# version of the jobs can still replace it with its own.
 READ = """
-SELECT target_time AS time, forecast_mwh, source, model_version, issue_time,
-       (features ->> 'temperature_c')::float AS temperature_c
-FROM best_forecasts
+SELECT target_time AS time, best.forecast_mwh, source, model_version, issue_time,
+       (features ->> 'temperature_c')::float AS temperature_c,
+       (to_jsonb(row) ->> 'low_mwh')::float AS low_mwh,
+       (to_jsonb(row) ->> 'high_mwh')::float AS high_mwh
+FROM best_forecasts AS best
+JOIN forecasts AS row USING (region, target_time, issue_time, model_version, source)
 LEFT JOIN forecast_inputs USING (region, target_time, issue_time)
 WHERE region = %s AND target_time >= %s AND target_time < %s
 ORDER BY target_time
@@ -248,6 +260,13 @@ WHERE region = %s AND target_time >= %s AND target_time < %s
 ORDER BY target_time
 """
 
+READ_SHARE_IN_RANGE = """
+SELECT avg((demand_mwh BETWEEN low_mwh AND high_mwh)::int)::float
+FROM best_forecasts JOIN forecasts USING (region, target_time, issue_time, model_version)
+JOIN actuals USING (region, target_time)
+WHERE region = %s AND target_time >= %s AND demand_mwh IS NOT NULL AND low_mwh IS NOT NULL
+"""
+
 # Demand can arrive days after the forecast. The first hour that still waits for it.
 READ_FIRST_WAITING = """
 SELECT min(target_time) FROM forecasts LEFT JOIN actuals USING (region, target_time)
@@ -299,8 +318,10 @@ class ForecastStore:
         model_version: str,
         source: str,
         problem: str | None = None,
+        limits: pd.DataFrame | None = None,
     ) -> None:
-        """Save one value per hour. The index holds the start of each hour."""
+        """Save one value per hour. The index holds the start of each hour, also in `limits`."""
+        likely = {} if limits is None else limits[["low_mwh", "high_mwh"]].T.to_dict("list")
         rows = [
             (
                 self._region,
@@ -310,6 +331,7 @@ class ForecastStore:
                 source,
                 float(value),
                 problem,
+                *likely.get(time, (None, None)),
             )
             for time, value in values.items()
         ]
@@ -395,6 +417,10 @@ class ForecastStore:
         """Return forecast and demand for each hour. Demand can still be missing."""
         with self._connection.cursor(row_factory=dict_row) as cursor:
             return cursor.execute(READ_KNOWN_HOURS, (self._region, start, end)).fetchall()
+
+    def read_share_in_range(self, start: datetime) -> float | None:
+        """Return the share of real values inside the range since `start`, when there are any."""
+        return self._connection.execute(READ_SHARE_IN_RANGE, (self._region, start)).fetchone()[0]
 
     def read_first_waiting(self) -> datetime | None:
         """Return the oldest hour with a forecast but without real demand."""

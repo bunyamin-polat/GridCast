@@ -184,3 +184,17 @@ def test_a_forecast_from_the_background_is_never_the_real_one() -> None:
         "model_error": 10,
         "shadow_error": 3,
     }
+
+
+@pytest.mark.usefixtures("_schema")
+def test_the_api_can_read_tables_from_before_the_range() -> None:
+    """After an update the API starts first. The first job adds the new columns later."""
+    limits = pd.DataFrame({"low_mwh": values(90.0), "high_mwh": values(120.0)})
+    with open_store() as store:
+        store.save(values(100.0), ISSUE, "1", "model", limits=limits)
+        [new, *_] = store.read_rows(HOURS[0], HOURS[1])
+        store._connection.execute("ALTER TABLE forecasts DROP low_mwh, DROP high_mwh")
+        [old, *_] = store.read_rows(HOURS[0], HOURS[1])
+
+    assert (new["low_mwh"], new["high_mwh"]) == (90.0, 120.0)
+    assert (old["low_mwh"], old["forecast_mwh"]) == (None, 100.0)

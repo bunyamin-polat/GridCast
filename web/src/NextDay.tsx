@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Forecast, KnownHour, Performance } from './api'
-import { type Chart, curve, isLabelled, LEFT, type Point, RIGHT, useChart } from './chart'
+import { band, type Chart, curve, isLabelled, LEFT, type Point, RIGHT, useChart } from './chart'
 import { Grid, HourLabels } from './ChartParts'
 import { average, clock, day, longDay, nextClock, number, percent } from './format'
 import { compareDay, REGION_TEXT } from './text'
@@ -83,6 +83,13 @@ function usualDay(week: KnownHour[], forecast: Forecast): number[] | null {
   return usual.every((value) => value !== null) ? usual : null
 }
 
+/** The lowest and the highest likely use of each hour. Null when one of them is not known. */
+function likelyRange({ hours }: Forecast): [number[], number[]] | null {
+  const low = hours.flatMap((hour) => hour.low_mwh ?? [])
+  const high = hours.flatMap((hour) => hour.high_mwh ?? [])
+  return low.length === hours.length && high.length === hours.length ? [low, high] : null
+}
+
 const SIZE = { height: 420, top: 96, bottom: 34 }
 
 type DayChartProps = { place: string; forecast: Forecast; peak: number; week: KnownHour[] }
@@ -92,7 +99,8 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
   const { hours } = forecast
   const usual = usualDay(week, forecast)
   const values = hours.map((hour) => hour.forecast_mwh)
-  const chart = useChart(hours.length, [...values, ...(usual ?? [])], SIZE)
+  const range = likelyRange(forecast)
+  const chart = useChart(hours.length, [...values, ...(usual ?? []), ...(range?.flat() ?? [])], SIZE)
   const { frame, width, height, floor, x, y } = chart
   const points = (list: number[]) => list.map((value, index): Point => [x(index), y(value)])
   const line = curve(points(values))
@@ -105,6 +113,7 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
       <figcaption>
         <strong>Electricity use per hour, in MWh</strong>
         <span className="key ours">Forecast</span>
+        {range && <span className="key range">Likely range, true 8 out of 10 times</span>}
         {usual && (
           <span className="key usual">
             Average day, {longDay(week[0].time)} to {longDay(week[week.length - 1].time)}
@@ -121,7 +130,9 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
           </defs>
           <Grid chart={chart} />
           <HourLabels chart={chart} times={hours.map((one) => one.time)} y={height - 8} />
-          <path className="area" d={`${line}L${x(hours.length - 1)} ${floor}L${x(0)} ${floor}Z`} />
+          {/* Without a range, the light goes all the way down. */}
+          {!range && <path className="area" d={`${line}L${x(hours.length - 1)} ${floor}L${x(0)} ${floor}Z`} />}
+          {range && <path className="range" d={band(points(range[0]), points(range[1]))} />}
           {usual && <path className="usual" d={curve(points(usual))} />}
           <path className="ours" d={line} />
           <line className="cursor" x1={x(at)} x2={x(at)} y1={SIZE.top - 14} y2={floor} />
@@ -140,6 +151,11 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
             {at === peak && <b>Peak</b>}
           </p>
           <p className="tip-value">{number(values[at])} MWh</p>
+          {range && (
+            <p>
+              likely {number(range[0][at])} to {number(range[1][at])}
+            </p>
+          )}
           <p>
             {difference !== null && `${difference > 0 ? '+' : difference < 0 ? '−' : ''}${Math.abs(difference)}% to average`}
             {hour.temperature_c !== null && `${difference === null ? '' : ', '}${Math.round(hour.temperature_c)} °C`}

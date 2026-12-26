@@ -76,7 +76,11 @@ export function curve(points: Point[]): string {
   }, '')
 }
 
-/** The same for values with missing hours. Each missing hour leaves a gap in the line. */
+/** The area between two lines. */
+export const band = (first: Point[], second: Point[]) =>
+  `${curve(first)}${curve(second.toReversed()).replace('M', 'L')}Z`
+
+/** A smooth line for values with missing hours. Each missing hour leaves a gap in the line. */
 export function curveWithGaps(points: (Point | null)[]): string {
   const parts: Point[][] = [[]]
   for (const point of points) {

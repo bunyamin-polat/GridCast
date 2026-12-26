@@ -18,7 +18,7 @@ The errors are the same in all three cases. Ray saves about a third of the time 
 
 **What the search found:** for the model of all zones, nothing better. We tried 11 other settings in 412 seconds. The best ones have the same error as the settings we already had (435.5 MWh), the worst 451.5.
 
-For the model in use, `two_step`, there may be a small gain. It took its settings from plain XGBoost and was never searched on its own. In a few test trials, the error on 2025 was 477 to 482 MWh instead of 486. That is too little to decide. It needs a full search, and then a comparison on new days.
+For the model in use, `two_step`, there may be a small gain. It took its settings from plain XGBoost and was never searched on its own. In a few test trials, the error on 2025 was 477 to 482 MWh instead of 486. So we ran the full search: 24 other settings in one minute. The best one had 478 instead of 486 MWh. Then we trained both with four other random seeds: 487.7 on average for the new settings, 484.4 for the current ones. The gain was only luck, and the settings stay as they are.
 
 **In the cluster:** KubeRay started the pods, ran 3 trials in 93 seconds and removed the pods again. This is a small search on purpose. Ray itself needs about 1.2 GB before the first trial starts, and each trial about 0.7 GB more. Two larger attempts showed the limit of a computer that gives 8 GB to Docker:
 

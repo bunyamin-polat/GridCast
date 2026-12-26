@@ -20,7 +20,7 @@ from gridcast.jobs.forecasting import (
     today,
 )
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
-from gridcast.jobs.training import format_scores, name_metrics, report_checks, validation_errors
+from gridcast.jobs.training import format_scores, measure_errors, name_metrics, report_checks
 from gridcast.training.backtest import TARGET, Model, fit, predict, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
@@ -148,15 +148,19 @@ def record_competition(
     report.parent.mkdir(parents=True, exist_ok=True)
     challenge.scores.to_csv(report, index=False)
     name = config.models.final
-    registry = Registry(config.registry)
-    version = registry.record(
+    files = [report, *config.sources, list_raw_files(config)]
+    normal_errors: dict[str, float] = {}
+    if model is not None:
+        normal_errors, range_file = measure_errors(config)
+        files.append(range_file)
+    version = Registry(config.registry).record(
         parameters={"model": name, **config.models.parameters[name]},
         metrics={
             **name_metrics(challenge.scores, "challenger", "recent"),
             "recent_difference": challenge.difference.mean,
             "recent_difference_low": challenge.difference.low,
             "recent_difference_high": challenge.difference.high,
-            **({} if model is None else validation_errors(config)),
+            **normal_errors,
         },
         tags={
             "region": config.region.key,
@@ -167,7 +171,7 @@ def record_competition(
             "competition": kind,
             "competed_on": today(config).isoformat(),
         },
-        files=[report, *config.sources, list_raw_files(config)],
+        files=files,
         model=model,
         example=None if model is None else select_inputs(model, dataset).dropna().head(5),
     )

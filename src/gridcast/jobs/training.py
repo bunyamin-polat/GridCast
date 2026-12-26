@@ -3,10 +3,11 @@
 import logging
 import sys
 from functools import partial
+from pathlib import Path
 
 import pandas as pd
 
-from gridcast.adapters.registry import Registry
+from gridcast.adapters.registry import RANGE_FILE, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.gate import Check
@@ -18,6 +19,7 @@ from gridcast.training.dataset import load_dataset, load_tables
 from gridcast.training.evaluate import score_forecasts
 from gridcast.training.final import compare_with_operator, train_and_test, train_for_use
 from gridcast.training.models import model_from_config
+from gridcast.training.ranges import COVERAGE, coverage, fit_range, predict_range
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +77,15 @@ def run_training(config: Config) -> None:
 
     model, checks = train_for_use(config)
     passed = report_checks([*result.checks, *checks])
+    # The normal errors of this model come from its test. The range needs more than one year.
+    measured, range_file = measure_errors(config)
+    in_range = {name: value for name, value in measured.items() if "range" in name}
     version = registry.record(
         parameters={"model": config.models.final, **config.models.parameters[config.models.final]},
         metrics={
             **name_metrics(result.scores, config.models.final, "test"),
             **monthly_errors(result.test, result.forecasts[config.models.final], "test", config),
+            **in_range,
         },
         tags={
             "region": config.region.key,
@@ -88,7 +94,7 @@ def run_training(config: Config) -> None:
             "trained_until": config.split.test.end.isoformat(),
             "gate": "passed" if passed else "failed",
         },
-        files=[report, *config.sources, list_raw_files(config)],
+        files=[report, *config.sources, list_raw_files(config), range_file],
         model=model if passed else None,
         example=select_inputs(model, result.test).dropna().head(5),
     )
@@ -125,18 +131,45 @@ def monthly_errors(
     return {f"{period}_mae_month_{key:02d}": float(mae) for key, mae in monthly.items()}
 
 
-def validation_errors(config: Config) -> dict[str, float]:
-    """Return the errors of the setup in use on the validation period.
+def measure_errors(config: Config) -> tuple[dict[str, float], Path]:
+    """Find out how large the errors of the setup in use normally are.
 
-    They tell how large the error normally is, for a model that never had a test of its own.
+    The model forecasts one block after the other, and never sees a block before it forecasts it.
+    Returns its results on the validation period, and the file of a small model for the range
+    around each forecast.
     """
-    dataset, blocks = load_validation(config)
+    split, settings = config.split, config.backtest
+    dataset = load_dataset(config, split.train.start, split.validation.end)
+    # Without a temperature there is no forecast, so there is nothing to learn from these hours.
+    dataset = dataset[dataset["temperature_c"].notna()]
+    starts = (*settings.earlier_block_starts, *settings.block_starts)
+    blocks = make_blocks(
+        split.train.start, starts, split.validation.end, settings.gap_hours, config.timezone
+    )
     forecast = run_backtest(lambda: model_from_config(config), dataset, blocks)
-    error = float((forecast - dataset.loc[forecast.index, TARGET]).abs().mean())
-    return {
-        "validation_mae_all": error,
-        **monthly_errors(dataset, forecast, "validation", config),
+
+    day = dataset.loc[forecast.index, "time"].dt.tz_convert(config.timezone).dt.date
+    earlier, newer = forecast[day < split.validation.start], forecast[day >= split.validation.start]
+    hours = dataset.loc[newer.index]
+    # Checked on hours that the range has not learned from. After that, it learns from all.
+    limits = predict_range(fit_range(dataset, earlier, config.models.seed), hours, newer)
+    results = {
+        "validation_mae_all": float((newer - hours[TARGET]).abs().mean()),
+        **monthly_errors(dataset, newer, "validation", config),
+        "validation_range_coverage": coverage(hours[TARGET], limits),
+        "validation_range_width": float((limits["high_mwh"] - limits["low_mwh"]).mean()),
     }
+    config.reports.mkdir(parents=True, exist_ok=True)
+    file = config.reports / RANGE_FILE
+    fit_range(dataset, forecast, config.models.seed).save_model(file)
+    logger.info(
+        "the range around the forecast held %.0f%% of the real values on the validation period,"
+        " %.0f%% are wanted. It is %.0f MWh wide on average",
+        results["validation_range_coverage"] * 100,
+        COVERAGE * 100,
+        results["validation_range_width"],
+    )
+    return results, file
 
 
 def run_promotion(config: Config) -> None:

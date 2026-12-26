@@ -2,10 +2,12 @@
 
 import logging
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from math import ceil
 
 import pandas as pd
+from xgboost import XGBRegressor
 
 from gridcast.adapters.forecast_store import ForecastStore, open_store
 from gridcast.adapters.registry import CHAMPION, SHADOW, RegisteredModel, Registry
@@ -13,11 +15,12 @@ from gridcast.config import Config
 from gridcast.core.calendar import forecast_time, hours_in_days
 from gridcast.core.demand import newest_known_hour
 from gridcast.core.drift import find_unseen_values
-from gridcast.inference.batch import NAIVE, DayForecast, forecast_day, model_forecast
+from gridcast.inference.batch import MODEL, NAIVE, DayForecast, forecast_day, model_forecast
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.training.backtest import select_inputs
 from gridcast.training.dataset import load_dataset
+from gridcast.training.ranges import predict_range
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,7 @@ def run_forecast(config: Config) -> None:
             load_model=lambda: _version_and_model(load_champion(config)),
             config=config,
         )
+    [forecast] = add_ranges(config, [forecast])
     store_forecasts(config, [forecast])
     record_newest_demand(config, demand)
     if forecast.features is not None:
@@ -54,6 +58,30 @@ def run_forecast(config: Config) -> None:
         local.max(),
         f"{local.idxmax():%H:%M}",
     )
+
+
+def add_ranges(config: Config, forecasts: list[DayForecast]) -> list[DayForecast]:
+    """Add the range that holds the real demand 8 out of 10 times.
+
+    A forecast without a range is still useful, so nothing that goes wrong here may stop it.
+    """
+    versions = {forecast.model_version for forecast in forecasts if forecast.source == MODEL}
+    try:
+        registry = Registry(config.registry)
+        models = {
+            version: registry.load_range(version, config.saved_models) for version in versions
+        }
+        return [_add_range(models.get(one.model_version), one) for one in forecasts]
+    except Exception:
+        logger.exception("could not calculate the range, the forecast is not affected")
+        return forecasts
+
+
+def _add_range(model: XGBRegressor | None, forecast: DayForecast) -> DayForecast:
+    if model is None or forecast.features is None:
+        return forecast
+    features = forecast.features.set_index("time")
+    return replace(forecast, limits=predict_range(model, features, forecast.values))
 
 
 def record_newest_demand(config: Config, demand: pd.DataFrame) -> None:
@@ -163,7 +191,7 @@ def run_backfill(config: Config) -> None:
         )
         for day in days
     ]
-    store_forecasts(config, forecasts)
+    store_forecasts(config, add_ranges(config, forecasts))
     fallbacks = sum(forecast.source == "fallback" for forecast in forecasts)
     logger.info(
         "stored %d days from %s to %s, %d fallbacks", len(days), days[0], days[-1], fallbacks
@@ -203,6 +231,7 @@ def run_comparison(config: Config) -> None:
         store.save_actuals(table)
         report_shadow(store)
         recent = store.read_recent_errors(first, DAYS_TO_REPEAT)
+        inside = store.read_share_in_range(hours[0].to_pydatetime())
     if recent["days"]:
         logger.info(
             "average error of the last %d known days: %.1f MWh, simple forecast %.1f MWh",
@@ -210,6 +239,8 @@ def run_comparison(config: Config) -> None:
             recent["model_error"],
             recent["naive_error"],
         )
+    if inside is not None:
+        logger.info("%.0f%% of them were inside the range, 80%% are wanted", inside * 100)
 
 
 def read_forecasts_to_compare(config: Config) -> pd.DataFrame:
@@ -288,6 +319,7 @@ def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
                 forecast.model_version,
                 forecast.source,
                 forecast.problem,
+                forecast.limits,
             )
             if forecast.features is not None:
                 store.save_inputs(forecast.features, forecast.issue_time.to_pydatetime())

@@ -29,6 +29,7 @@ class DayForecast:
     source: str
     problem: str | None = None  # why the fallback was used
     features: pd.DataFrame | None = None  # what the model saw, one row per hour
+    limits: pd.DataFrame | None = None  # the likely range: low_mwh and high_mwh, one row per hour
 
 
 def forecast_day(

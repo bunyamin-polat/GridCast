@@ -169,6 +169,8 @@ def create_app(
                     time=row["time"].astimezone(config.timezone),
                     forecast_mwh=round(row["forecast_mwh"], 1),
                     temperature_c=row["temperature_c"],
+                    low_mwh=row["low_mwh"] and round(row["low_mwh"], 1),
+                    high_mwh=row["high_mwh"] and round(row["high_mwh"], 1),
                 )
                 for row in rows
             ],
