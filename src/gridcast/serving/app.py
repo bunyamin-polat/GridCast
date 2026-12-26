@@ -54,6 +54,13 @@ class RegionService:
     config: Config
     model: CurrentModel
 
+    def model_in_use(self) -> tuple[str, dt.datetime] | None:
+        """Version and local training time of the model in memory. This never loads a model."""
+        model = self.model.loaded
+        if model is None or model.trained_at is None:
+            return None
+        return model.version, model.trained_at.astimezone(self.config.timezone)
+
 
 def create_app(
     regions: Mapping[str, RegionService],
@@ -96,7 +103,16 @@ def create_app(
         "demand data by NYISO (New York) and ewz / Stadt Zürich (Zurich, CC0).",
         lifespan=lifespan,
     )
-    add_metrics(app)
+
+    def read_models() -> dict[str, dict[str, str]]:
+        found = {key: service.model_in_use() for key, service in regions.items()}
+        return {
+            key: {"version": model[0], "trained": model[1].date().isoformat()}
+            for key, model in found.items()
+            if model is not None
+        }
+
+    add_metrics(app, read_models)
 
     @app.exception_handler(psycopg.OperationalError)
     @app.exception_handler(PoolTimeout)
@@ -129,12 +145,6 @@ def create_app(
             for row in rows
         ]
 
-    def trained_at(service: RegionService, version: str) -> dt.datetime | None:
-        model = service.model.loaded
-        if model is None or model.trained_at is None or model.version != version:
-            return None
-        return model.trained_at.astimezone(service.config.timezone)
-
     @app.get("/regions")
     def read_regions() -> list[RegionResponse]:
         """List the regions this API has forecasts for."""
@@ -165,12 +175,13 @@ def create_app(
         if not rows:
             raise HTTPException(404, f"there is no forecast for {day}")
         fallback = any(row["source"] == "fallback" for row in rows)
+        version, in_use = rows[-1]["model_version"], service.model_in_use()
         body = DayForecastResponse(
             region=region,
             date=day,
             source="fallback" if fallback else "model",
-            model_version=rows[-1]["model_version"],
-            model_trained_at=trained_at(service, rows[-1]["model_version"]),
+            model_version=version,
+            model_trained_at=in_use[1] if in_use and in_use[0] == version else None,
             issued_at=rows[-1]["issue_time"].astimezone(config.timezone),
             hours=[
                 HourForecast(

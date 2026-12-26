@@ -353,6 +353,17 @@ def test_regions_do_not_mix() -> None:
     assert [region["key"] for region in client.get("/regions").json()] == ["new_york", "elsewhere"]
 
 
+def test_metrics_name_the_model_in_use() -> None:
+    client = make_client(FakeStore(), CoolingModel())
+    assert "gridcast_model_info{" not in client.get("/metrics").text
+
+    client.get("/health")  # loads the model
+
+    # The local day of the training, the same as on the web page.
+    lines = client.get("/metrics").text.splitlines()
+    assert 'gridcast_model_info{region="new_york",trained="2025-10-30",version="3"} 1.0' in lines
+
+
 def test_metrics_count_answers_by_path_and_status() -> None:
     client = make_client(FakeStore())
     client.get("/forecast", params={"date": "2025-11-02"})

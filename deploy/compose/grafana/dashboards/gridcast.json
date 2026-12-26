@@ -76,8 +76,8 @@
         "y": 0
       },
       "datasource": {
-        "type": "postgres",
-        "uid": "postgres"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "targets": [
         {
@@ -86,9 +86,21 @@
             "type": "postgres",
             "uid": "postgres"
           },
-          "rawSql": "WITH full_days AS ( SELECT *, row_number() OVER (PARTITION BY region ORDER BY day DESC) AS age FROM daily_errors WHERE hours >= 23), week AS ( SELECT region, max(day) AS newest, sum(model_error * hours) / sum(average_demand * hours) AS model, sum(naive_error * hours) / sum(average_demand * hours) AS naive FROM full_days WHERE age <= 7 GROUP BY region), local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions), tomorrow AS ( SELECT l.region, count(f.target_time) AS hours, bool_or(f.source = 'fallback') AS fallback, max(f.model_version) FILTER (WHERE f.source = 'model') AS version, max(f.saved_at) AS saved FROM local l LEFT JOIN best_forecasts f ON f.region = l.region AND (f.target_time AT TIME ZONE l.timezone)::date = l.clock::date + 1 GROUP BY l.region), fallbacks AS ( SELECT l.region, count(DISTINCT (f.target_time AT TIME ZONE l.timezone)::date) AS days FROM local l JOIN best_forecasts f ON f.region = l.region AND f.source = 'fallback' AND (f.target_time AT TIME ZONE l.timezone)::date BETWEEN l.clock::date - 6 AND l.clock::date + 1 GROUP BY l.region) SELECT l.name AS \"Region\", CASE WHEN t.hours = 0 AND l.clock::time < '11:00' THEN 'Due at 10:00' WHEN t.hours = 0 THEN 'Missing' WHEN t.fallback THEN 'Fallback' ELSE 'Ready' END AS \"Tomorrow\", t.saved AS \"Saved at\", t.version AS \"Model version\", w.model AS \"Error, last 7 known days\", w.naive AS \"Simple forecast\", coalesce(b.days, 0) AS \"Fallback days this week\", to_char(w.newest, 'DD Mon') AS \"Newest demand\", greatest(0, l.clock::date - w.newest - l.normal_delay_days) AS \"Days later than normal\" FROM local l JOIN tomorrow t USING (region) LEFT JOIN week w USING (region) LEFT JOIN fallbacks b USING (region) ORDER BY l.name",
+          "rawSql": "WITH full_days AS ( SELECT *, row_number() OVER (PARTITION BY region ORDER BY day DESC) AS age FROM daily_errors WHERE hours >= 23), week AS ( SELECT region, max(day) AS newest, sum(model_error * hours) / sum(average_demand * hours) AS model, sum(naive_error * hours) / sum(average_demand * hours) AS naive FROM full_days WHERE age <= 7 GROUP BY region), local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions), tomorrow AS ( SELECT l.region, count(f.target_time) AS hours, bool_or(f.source = 'fallback') AS fallback, max(f.saved_at) AS saved FROM local l LEFT JOIN best_forecasts f ON f.region = l.region AND (f.target_time AT TIME ZONE l.timezone)::date = l.clock::date + 1 GROUP BY l.region), fallbacks AS ( SELECT l.region, count(DISTINCT (f.target_time AT TIME ZONE l.timezone)::date) AS days FROM local l JOIN best_forecasts f ON f.region = l.region AND f.source = 'fallback' AND (f.target_time AT TIME ZONE l.timezone)::date BETWEEN l.clock::date - 6 AND l.clock::date + 1 GROUP BY l.region) SELECT l.region AS region, l.name AS \"Region\", CASE WHEN t.hours = 0 AND l.clock::time < '11:00' THEN 'Due at 10:00' WHEN t.hours = 0 THEN 'Missing' WHEN t.fallback THEN 'Fallback' ELSE 'Ready' END AS \"Tomorrow\", t.saved AS \"Saved at\", w.model AS \"Error, last 7 known days\", w.naive AS \"Simple forecast\", coalesce(b.days, 0) AS \"Fallback days this week\", to_char(w.newest, 'DD Mon') AS \"Newest demand\", greatest(0, l.clock::date - w.newest - l.normal_delay_days) AS \"Days later than normal\" FROM local l JOIN tomorrow t USING (region) LEFT JOIN week w USING (region) LEFT JOIN fallbacks b USING (region) ORDER BY l.name",
           "format": "table",
           "rawQuery": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (region, trained) (gridcast_model_info)",
+          "instant": true,
+          "range": false,
+          "format": "table",
           "editorMode": "code"
         }
       ],
@@ -273,10 +285,79 @@
                 "value": "dateTimeFromNow"
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model trained"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "time:D MMM YYYY"
+              }
+            ]
           }
         ]
       },
-      "id": 1
+      "id": 1,
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "region",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "trained",
+                "destinationType": "time",
+                "dateFormat": "YYYY-MM-DD"
+              }
+            ],
+            "fields": {}
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "region": true,
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "Region": 0,
+              "Tomorrow": 1,
+              "Saved at": 2,
+              "trained": 3,
+              "Error, last 7 known days": 4,
+              "Simple forecast": 5,
+              "Fallback days this week": 6,
+              "Newest demand": 7,
+              "Days later than normal": 8
+            },
+            "renameByName": {
+              "trained": "Model trained"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Region",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "type": "timeseries",
