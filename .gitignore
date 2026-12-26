@@ -13,6 +13,7 @@ node_modules/
 
 # Secrets
 .env
+/.kube/
 
 # Data and models are rebuilt by the code
 /data/

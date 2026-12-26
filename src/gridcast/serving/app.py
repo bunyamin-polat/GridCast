@@ -2,6 +2,7 @@
 
 import datetime as dt
 import logging
+import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -63,10 +64,27 @@ def create_app(
 ) -> FastAPI:
     """Build the API. Database and models are passed in, so tests can replace them."""
     answers = RecentAnswers(keep_answers_seconds)
+    models_were_tried = threading.Event()
+
+    def load_all_models() -> None:
+        for key, service in regions.items():
+            try:
+                service.model.get()
+            except Exception:  # stored forecasts work without a model
+                logger.exception("no model is available for %s", key)
+        models_were_tried.set()
+
+    def database_works() -> bool:
+        try:
+            with open_store(DEFAULT_REGION) as store:
+                return store.is_alive()
+        except (psycopg.Error, PoolTimeout):
+            return False
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         start()
+        threading.Thread(target=load_all_models, daemon=True).start()
         yield
         stop()
 
@@ -247,14 +265,25 @@ def create_app(
             ],
         )
 
+    @app.get("/live")
+    async def check_live() -> dict[str, str]:
+        """Tell whether the program runs. It also answers when Postgres is down."""
+        return {"status": "alive"}
+
+    @app.get("/ready")
+    def check_ready(response: Response) -> dict[str, str]:
+        """Tell whether requests may come. A missing model is no reason to wait forever."""
+        status = "starting" if not models_were_tried.is_set() else "ready"
+        if status == "ready" and not database_works():
+            status = "no database"
+        if status != "ready":
+            response.status_code = 503
+        return {"status": status}
+
     @app.get("/health")
     def check_health(response: Response) -> HealthResponse:
         """Tell whether the API can answer. Stored forecasts only need the database."""
-        try:
-            with open_store(DEFAULT_REGION) as store:
-                database = store.is_alive()
-        except (psycopg.Error, PoolTimeout):
-            database = False
+        database = database_works()
         models: dict[str, str | None] = {}
         for key, service in regions.items():
             try:

@@ -1,0 +1,9 @@
+# When a computer of the cluster is emptied on purpose, at least one pod must keep running.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: api, track: stable}

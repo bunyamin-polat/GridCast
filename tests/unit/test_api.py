@@ -1,9 +1,11 @@
 import datetime as dt
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
 import numpy as np
 import pandas as pd
 import psycopg
@@ -303,6 +305,40 @@ def test_history_has_forecast_and_real_use() -> None:
         {"time": "2025-10-06T00:00:00-04:00", "forecast_mwh": 15_000.0, "demand_mwh": None}
     ]
     assert client.get("/history", params={"region": "zurich"}).status_code == 404
+
+
+def test_the_program_is_alive_without_a_database() -> None:
+    """Otherwise a cluster would restart every pod when Postgres is down."""
+    client = make_client(psycopg.OperationalError("down"))
+
+    assert client.get("/live").json() == {"status": "alive"}
+    assert client.get("/health").status_code == 503
+
+
+def test_requests_only_come_after_the_models_were_tried() -> None:
+    client = make_client(FakeStore(), CoolingModel())
+    assert client.get("/ready").json() == {"status": "starting"}  # the app has not started yet
+
+    with client:
+        assert wait_for_ready(client).json() == {"status": "ready"}
+
+
+def test_ready_without_a_model_but_not_without_a_database() -> None:
+    with make_client(FakeStore()) as client:  # MLflow is down
+        assert wait_for_ready(client).status_code == 200
+    with make_client(psycopg.OperationalError("down"), CoolingModel()) as client:
+        answer = wait_for_ready(client)
+        assert (answer.status_code, answer.json()) == (503, {"status": "no database"})
+
+
+def wait_for_ready(client: TestClient) -> httpx.Response:
+    """The models are loaded in the background, so it can take a moment."""
+    for _ in range(100):
+        answer = client.get("/ready")
+        if answer.json() != {"status": "starting"}:
+            return answer
+        time.sleep(0.02)
+    raise TimeoutError
 
 
 def test_web_page_is_served_next_to_the_api(tmp_path: Path) -> None:

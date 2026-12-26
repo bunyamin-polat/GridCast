@@ -1,0 +1,19 @@
+# More pods when they are busy, fewer when it is quiet.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  minReplicas: 2
+  # Each pod can open 10 database connections, and Postgres accepts 100.
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        # A share of the 250m that each pod asks for.
+        target: {type: Utilization, averageUtilization: 100}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120
