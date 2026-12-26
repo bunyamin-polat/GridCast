@@ -16,14 +16,16 @@ Status: accepted, 26 December 2026
 
 The errors are the same in all three cases. Ray saves about a third of the time here, not more, because XGBoost already uses several cores by itself. The real gain comes with more computers, and we only have one.
 
-**What the search found:** nothing better. We tried 11 other settings for the model of all zones in 412 seconds. The best ones have the same error as the settings we already had (435.5 MWh), the worst 451.5. So better settings are not where the next gain is.
+**What the search found:** for the model of all zones, nothing better. We tried 11 other settings in 412 seconds. The best ones have the same error as the settings we already had (435.5 MWh), the worst 451.5.
+
+For the model in use, `two_step`, there may be a small gain. It took its settings from plain XGBoost and was never searched on its own. In a few test trials, the error on 2025 was 477 to 482 MWh instead of 486. That is too little to decide. It needs a full search, and then a comparison on new days.
 
 **In the cluster:** KubeRay started the pods, ran 3 trials in 93 seconds and removed the pods again. This is a small search on purpose. Ray itself needs about 1.2 GB before the first trial starts, and each trial about 0.7 GB more. Two larger attempts showed the limit of a computer that gives 8 GB to Docker:
 
 - With too little memory for the first pod, Ray stopped its own job.
-- With two trials and the API in the same cluster, the memory ran out and the cluster no longer answered. We stopped it. The services in Docker Compose kept running.
+- With two trials at the same time in a larger pod, the memory of Docker ran out and the cluster no longer answered. We stopped it. The services in Docker Compose kept running.
 
-So `make cluster-search` runs one trial at a time, does not need the API in the cluster, and its pods are the first to stop when memory runs out.
+So `make cluster-search` runs one trial at a time, also works in a cluster without the API, and its pods are the first to stop when memory runs out.
 
 **Rules:**
 

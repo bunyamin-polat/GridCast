@@ -16,7 +16,7 @@ Status: accepted, 26 December 2026
 | A new version starts | No failed request, 7 to 9 seconds |
 | Going back to the old version | No failed request, 7 to 9 seconds (goal: under 5 minutes) |
 | A broken version is deployed | It never gets a request, the old pods keep answering |
-| The pods are busy | From 2 to 4 pods after about 60 seconds. The slowest 5% of answers went from 243 ms to 66 ms |
+| The pods are busy | From 2 to 4 pods after about 60 seconds. The slowest 5% of answers took more than 243 ms before, and more than 66 to 137 ms in the minute after |
 
 To be sure that the drill notices problems, we deleted all pods at the same moment. It counted 32 failed requests.
 
