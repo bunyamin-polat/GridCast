@@ -143,6 +143,8 @@ cluster: image up cluster-base  ## Run the API in a small Kubernetes cluster on 
 	@docker network connect gridcast_default gridcast-control-plane 2>/dev/null || true
 	$(KUBECTL) apply -k deploy/kubernetes/metrics-server
 	$(MAKE) cluster-deploy
+	@# The pods are ready a moment before the network of the cluster knows them.
+	@curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/live
 
 # The tag comes from the content of the image. With the same tag for every version, Kubernetes
 # would not see a change and could not go back.
