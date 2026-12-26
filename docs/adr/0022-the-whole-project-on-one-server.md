@@ -29,7 +29,22 @@ Prices are for Frankfurt in December 2026, from the public price lists of AWS, w
 | With a backup | 163 s | Both regions with their models, 4.8 GB of memory in use |
 | Without a backup, only Zurich | 186 s | Data downloaded, model trained and in use, tomorrow's forecast stored |
 
-This does not replace a real run. The network, the rights and the private tunnel only exist in AWS.
+**The real run** (26 December 2026, Frankfurt, with a backup). The server was online for 11 minutes, for about 2 cents:
+
+| Step | Result |
+|---|---|
+| Create everything | 18 parts in 26 s |
+| From an empty server to a page that answers | less than 6 minutes |
+| Ports that are open to the internet | None. We tried eight |
+| Tomorrow's forecast for Zurich | The same numbers as on the laptop, in all 24 hours |
+| The API process is killed | It answers again after 8 s |
+| MLflow is off | The forecast is made with the saved copy of the model |
+| Postgres is off | A clear error, and answers again 0.8 s after it is back |
+| The server restarts | All 9 services are back after 37 s, nothing is lost |
+| The time is up | The server and its disk are gone about a minute later |
+| Delete the rest | 17 parts in 15 s, and AWS has nothing left |
+
+**What the real run changed:** the first version used `shutdown` with a number of minutes. A restart of the server forgets that, and a forgotten server would have cost money forever. Now it is a timer with a fixed date. We put this timer on the running server and restarted it. And `make cloud-down` now asks AWS at the end whether something is left.
 
 **Limits:**
 

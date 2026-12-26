@@ -223,5 +223,5 @@ cloud-log:  ## Watch the server install everything
 cloud-open:  ## Open the page, MLflow, Prefect and Grafana of the server on your computer
 	deploy/aws/open.sh
 
-cloud-down:  ## Delete the server and everything that belongs to it
-	$(AWS) destroy
+cloud-down:  ## Delete the server and everything that belongs to it, and check that nothing is left
+	deploy/aws/down.sh

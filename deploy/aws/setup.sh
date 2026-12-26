@@ -9,7 +9,23 @@ export HOME=/root DEBIAN_FRONTEND=noninteractive
 trap 'echo "The setup FAILED in line $LINENO"' ERR
 
 # First of all, so it also works when something below fails.
-if [ "$HOURS" -gt 0 ]; then shutdown -h "+$((HOURS * 60))"; fi
+# A timer with a fixed date still works after the server was restarted. `shutdown -h +minutes` does not.
+if [ "$HOURS" -gt 0 ]; then
+  cat > /etc/systemd/system/gridcast-end.service <<'UNIT'
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/poweroff
+UNIT
+  cat > /etc/systemd/system/gridcast-end.timer <<UNIT
+[Timer]
+OnCalendar=$(date --utc --date="+$HOURS hours" "+%Y-%m-%d %H:%M:%S UTC")
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl enable --now gridcast-end.timer
+fi
 
 apt-get -o DPkg::Lock::Timeout=300 update --quiet
 apt-get -o DPkg::Lock::Timeout=300 install --yes --quiet \

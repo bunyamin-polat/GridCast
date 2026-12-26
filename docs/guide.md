@@ -111,6 +111,8 @@ A new idea can also run in the background first. `make shadow` trains a second m
 
 ## Dashboard
 
+![The dashboard with both regions](images/dashboard.png)
+
 Open http://localhost:3000/d/gridcast to see both regions at a glance:
 
 - Is tomorrow's forecast ready, and does it come from the model?
@@ -156,6 +158,7 @@ In the drill, no request failed, and going back to the old version took less tha
 You need [Terraform](https://developer.hashicorp.com/terraform/install), the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with a login to your account, and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 ```bash
+export AWS_PROFILE=name   # only when your login has its own profile
 make cloud-up     # lists everything and waits for your "yes"
 make cloud-log    # watch the server, until it says "GridCast is ready"
 make cloud-open   # the page on http://localhost:18000, MLflow on 15001, Prefect on 14200, Grafana on 13000
@@ -172,7 +175,7 @@ hours       = 24                # delete the server earlier
 region      = "eu-central-2"    # Zurich, about 10% more expensive
 ```
 
-**After `make cloud-down`,** look at the EC2 and S3 pages of your account once. Nothing with the tag `Project = gridcast` should be left.
+`make cloud-down` asks AWS at the end whether something is left, for example something you made by hand.
 
 ## From code to a running image
 

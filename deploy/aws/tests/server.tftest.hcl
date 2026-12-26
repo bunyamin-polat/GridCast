@@ -31,6 +31,11 @@ run "nobody_can_get_in_and_nothing_is_forgotten" {
   }
 
   assert {
+    condition     = strcontains(aws_instance.server.user_data, "gridcast-end.timer")
+    error_message = "The end must be a timer with a date. `shutdown +minutes` is forgotten after a restart."
+  }
+
+  assert {
     condition     = aws_instance.server.metadata_options[0].http_tokens == "required"
     error_message = "The rights of the server need a token."
   }

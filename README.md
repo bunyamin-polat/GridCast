@@ -76,7 +76,7 @@ Add `REGION=zurich` to `data`, `train` and `promote` for the second region. `mak
 ## Read more
 
 - [Guide](docs/guide.md): all commands, the API, the dashboard, Kubernetes
-- [Run it in your own AWS account](docs/guide.md#in-your-own-aws-account): the whole project on one server, for about 2 dollars a day
+- [Run it in your own AWS account](docs/guide.md#in-your-own-aws-account): the whole project on one server, for about 2 dollars a day. We [tried it](docs/adr/0022-the-whole-project-on-one-server.md) and deleted it again, so there is no public address
 - [Runbook](docs/runbook.md): what to do when an alert arrives, and backups
 - [Decisions](docs/adr/): short notes on why things are built this way, with the numbers behind them
 - Notebooks: [what drives demand](notebooks/01_eda.ipynb), and [what the model looks at](notebooks/02_results.ipynb)
