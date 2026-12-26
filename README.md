@@ -89,13 +89,15 @@ See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by
 
 **Newer version:** the model now uses the weather of all 11 zones of the state's grid, not only New York City. On the 2025 validation period this lowered the error from 615 to 541 MWh, mostly in summer. On 2-23 December 2026, days that no model had seen, the old and the new version were equal (397 and 394 MWh).
 
-It also knows how much sunlight is expected, because solar panels on roofs lower the demand on sunny days. This lowered the error on the 2025 validation period again, from 541 to 510 MWh ([decision 11](docs/adr/0011-sunlight-for-solar-panels.md)). The table above is from the first version, because the final test is only used once.
+It also knows how much sunlight is expected, because solar panels on roofs lower the demand on sunny days. This lowered the error on the 2025 validation period again, from 541 to 510 MWh ([decision 11](docs/adr/0011-sunlight-for-solar-panels.md)).
+
+The next version has two steps: a linear model learns how much demand rises per degree, and XGBoost learns the rest. It can also handle a heat wave that is hotter than anything before. The error on 2025 went from 510 to 487 MWh, and on 2-24 December 2026 from 395 to 356 MWh ([decision 12](docs/adr/0012-linear-model-before-xgboost.md)). The table above is from the first version, because the final test is only used once.
 
 ### Zurich
 
 The city publishes its electricity data about a week late, so the model works without the last 8 days. It also learned some local habits: use falls on the Mondays of Sechseläuten and Knabenschiessen, on 2 January, and in the week after Christmas. See [decision 7](docs/adr/0007-zurich-with-late-data.md).
 
-**Known limits:** the model depends on the weather forecast, and it would probably forecast too little in a record heat wave.
+**Known limits:** the model depends on the weather forecast. The Zurich model would probably forecast too little in a record heat wave, until it also gets the two steps from above.
 
 ## No peeking at the future
 

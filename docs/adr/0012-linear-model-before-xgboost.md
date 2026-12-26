@@ -19,6 +19,8 @@ It helps on normal days too, because XGBoost only has to learn the details.
 
 **Where it is worse:** in New York in June (+12%), August (+3%) and December (+4%). In Zurich on the coldest days (6.4 to 7.1) and in December (+2%). The gain in New York is not certain: the 95% range is 1 to 43 MWh.
 
+**Check on new days:** on 2-24 December 2026, which neither model was trained on, the error in New York fell from 395 to 356 MWh. The new model was better on 16 of 23 days. December says nothing about heat, so the gain in summer still has to be shown.
+
 **Other options:**
 
 - XGBoost plus a fixed amount per degree above the hottest day: the best in the heat wave test for New York (729), but no gain on normal days.
