@@ -15,7 +15,11 @@ clean_up() {
 }
 trap clean_up EXIT
 
-image() { compose config --images "$1" | head -1; }
+# `config --images mlflow` also lists what MLflow depends on, in any order. So read the name itself.
+image() {
+  compose config --format json \
+    | python3 -c "import json, sys; print(json.load(sys.stdin)['services']['$1']['image'])"
+}
 docker network create "$name" >/dev/null
 docker run --detach --name "$name-postgres" --network "$name" --env POSTGRES_PASSWORD=check \
   "$(image postgres)" >/dev/null
