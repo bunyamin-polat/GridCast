@@ -11,6 +11,7 @@ import os
 os.environ.setdefault("PREFECT_LOGGING_EXTRA_LOGGERS", "gridcast")
 
 from prefect import Flow, flow, serve
+from prefect.deployments.runner import RunnerDeployment
 from prefect.schedules import Cron
 
 from gridcast.config import Config, load_all_configs, load_config
@@ -24,7 +25,8 @@ _logger.setLevel(logging.INFO)
 _logger.addHandler(make_handler())
 
 
-@flow(name="forecast", retries=2, retry_delay_seconds=60, timeout_seconds=600)
+# When every source is slow and is asked three times, this can take more than 15 minutes.
+@flow(name="forecast", retries=2, retry_delay_seconds=60, timeout_seconds=1200)
 def forecast_flow(region: str) -> None:
     """Forecast tomorrow. If the model cannot run, the job itself uses last week's demand."""
     run_job("forecast", run_forecast, load_config(region))
@@ -46,7 +48,7 @@ def retrain_flow(region: str) -> None:
     run_job("retrain", run_retraining, load_config(region))
 
 
-def plan(job: Flow, cron: str, config: Config) -> object:
+def plan(job: Flow, cron: str, config: Config) -> RunnerDeployment:
     """Schedule a job for one region, in the local time of that region."""
     return job.to_deployment(
         config.region.key,
@@ -55,12 +57,18 @@ def plan(job: Flow, cron: str, config: Config) -> object:
     )
 
 
+def plan_all() -> list[RunnerDeployment]:
+    """Schedule every job for every region."""
+    return [
+        plan(job, cron, config)
+        for config in load_all_configs().values()
+        for job, cron in (
+            (forecast_flow, config.schedule.forecast),
+            (compare_flow, config.schedule.compare),
+            (retrain_flow, config.schedule.retrain),
+        )
+    ]
+
+
 if __name__ == "__main__":
-    deployments = []
-    for config in load_all_configs().values():
-        deployments += [
-            plan(forecast_flow, config.schedule.forecast, config),
-            plan(compare_flow, config.schedule.compare, config),
-            plan(retrain_flow, config.schedule.retrain, config),
-        ]
-    serve(*deployments)
+    serve(*plan_all())
