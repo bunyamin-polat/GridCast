@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from gridcast.core.calendar import hours_in_days
-from gridcast.training.backtest import make_blocks, run_backtest
+from gridcast.training.backtest import feature_columns, make_blocks, run_backtest
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.evaluate import score_forecasts
 
@@ -108,3 +108,10 @@ def test_naive_uses_the_newest_whole_week_it_has() -> None:
     assert SeasonalNaive().predict(features).tolist() == [2.0]
     with pytest.raises(ValueError, match="whole weeks"):
         SeasonalNaive().predict(features[["demand_lag_48h"]])
+
+
+def test_actual_demand_is_never_a_model_input() -> None:
+    names = ["time", "hour", "demand_lag_48h", "demand_mwh", "demand_mwh_buffalo"]
+    dataset = pd.DataFrame(columns=names)
+
+    assert feature_columns(dataset) == ["hour", "demand_lag_48h"]

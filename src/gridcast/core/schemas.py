@@ -8,10 +8,14 @@ import pandera.pandas as pa
 UTC_TIME = pd.DatetimeTZDtype(unit="us", tz="UTC")
 
 # One row per hour. `time` is the start of the hour. Demand is empty when the source has no value.
+# A region with several zones also has a column for each of them, such as demand_mwh_buffalo.
 DEMAND = pa.DataFrameSchema(
     {
         "time": pa.Column(UTC_TIME, unique=True),
         "demand_mwh": pa.Column(float, pa.Check.gt(0), nullable=True),
+        r"^demand_mwh_[a-z_]+$": pa.Column(
+            float, pa.Check.gt(0), nullable=True, regex=True, required=False
+        ),
     },
     strict=True,
 )

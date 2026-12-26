@@ -74,7 +74,7 @@ def create_app(
         title="GridCast",
         description="Hourly electricity demand forecasts for tomorrow. "
         "Weather data by Open-Meteo.com (CC BY 4.0), "
-        "demand data by EIA (New York) and ewz / Stadt Zürich (Zurich, CC0).",
+        "demand data by NYISO (New York) and ewz / Stadt Zürich (Zurich, CC0).",
         lifespan=lifespan,
     )
     add_metrics(app)

@@ -83,7 +83,7 @@ def read_demand(paths: list[Path], region: str) -> pd.DataFrame:
 def read_operator_forecast(paths: list[Path], region: str) -> pd.DataFrame:
     """Read the grid operator's own forecast as `time` and `operator_mwh`.
 
-    Only for comparison. It is not published yet when we make our forecast.
+    Only for comparison, never as a model input. EIA publishes it a day later than the operator.
     """
     return _read_column(paths, region, OPERATOR_FORECAST, "operator_mwh")
 

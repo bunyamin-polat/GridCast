@@ -46,7 +46,11 @@ def make_blocks(
 
 
 def feature_columns(dataset: pd.DataFrame) -> list[str]:
-    return [column for column in dataset.columns if column not in ("time", TARGET)]
+    """Return the model inputs: everything but the time and the actual demand.
+
+    The demand of a zone, such as demand_mwh_buffalo, is also something we want to forecast.
+    """
+    return [column for column in dataset if column != "time" and not column.startswith(TARGET)]
 
 
 def fit(model: Model, dataset: pd.DataFrame) -> Model:
