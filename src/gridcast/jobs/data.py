@@ -50,8 +50,9 @@ def newest_raw_files(config: Config) -> list[str]:
 
 def run_tables(config: Config) -> None:
     """Create the tables in Postgres. After that, dbt can build the views on top of them."""
-    with open_store(config.region.key, **config.database.model_dump()):
-        logger.info("the tables are ready")
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        store.create_tables()
+    logger.info("the tables are ready")
 
 
 def save_table(table: pd.DataFrame, name: str, config: Config) -> None:
