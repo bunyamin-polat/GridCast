@@ -14,7 +14,6 @@ from gridcast.core.quality import fingerprint
 from gridcast.jobs.forecasting import (
     expected_errors,
     first_fair_day,
-    history_start,
     load_champion,
     today,
 )
@@ -41,7 +40,7 @@ def run_retraining(config: Config) -> None:
     registry = Registry(config.registry)
     champion = load_champion(config)
     first = first_fair_day(champion, config.features.safe_lag_hours)
-    demand, weather = load_all_tables(config, first)
+    demand, weather = load_all_tables(config)
     last = last_complete_day(demand, config)
     days = (last - first).days + 1
     if days < 1:
@@ -87,7 +86,7 @@ def run_setup_challenge(config: Config) -> None:
     champion = load_champion(config)
     first = first_fair_day(champion, config.features.safe_lag_hours)
     trained_until = date.fromisoformat(champion.tags["trained_until"])
-    demand, weather = load_all_tables(config, first)
+    demand, weather = load_all_tables(config)
     last = last_complete_day(demand, config)
     days = (last - first).days + 1
     if days < MIN_DAYS_FOR_SETUPS:
@@ -116,8 +115,7 @@ def run_shadow_training(config: Config) -> None:
         return
     champion = load_champion(config)
     trained_until = date.fromisoformat(champion.tags["trained_until"])
-    first = first_fair_day(champion, config.features.safe_lag_hours)
-    demand, weather = load_all_tables(config, first)
+    demand, weather = load_all_tables(config)
     dataset = make_dataset(config, demand, weather, config.split.train.start, trained_until)
     model = fit(model_from_config(config, name), dataset)
     report_checks(check_weather_response(model, config))
@@ -202,15 +200,21 @@ def needs_new_model(config: Config) -> bool:
     return True
 
 
-def load_all_tables(config: Config, first_new_day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Add the newest demand and weather to the tables from `make data`."""
+def load_all_tables(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Add the newest demand and weather to the tables from `make data`.
+
+    The new part starts where the saved tables end, so there is never a gap between them.
+    """
     demand, weather = load_tables(config)
     now = today(config)
     with open_client() as client:
-        start = history_start(config, first_new_day)
-        new_demand, _ = load_recent_demand(client, config, start, now)
-        new_weather = load_recent_weather(client, config, first_new_day, now)
+        new_demand, _ = load_recent_demand(client, config, _last_day(demand, config), now)
+        new_weather = load_recent_weather(client, config, _last_day(weather, config), now)
     return _append(demand, new_demand), _append(weather, new_weather)
+
+
+def _last_day(table: pd.DataFrame, config: Config) -> date:
+    return table["time"].max().tz_convert(config.timezone).date()
 
 
 def _append(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
