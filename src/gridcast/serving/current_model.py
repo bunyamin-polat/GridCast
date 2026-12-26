@@ -49,6 +49,11 @@ class CurrentModel:
             raise NoModelError("no model is available")
         return self._model
 
+    @property
+    def loaded(self) -> RegisteredModel | None:
+        """The model in memory. This never loads one, so it never takes long."""
+        return self._model
+
     def _refresh_if_old(self) -> None:
         """A failed load also counts, so it is not repeated for every request."""
         now = self._clock()
