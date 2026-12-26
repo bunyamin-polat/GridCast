@@ -16,6 +16,18 @@ You get one reminder per day while a problem lasts, and a message when it is sol
 
 **A new model is worse than expected?** Run `make rollback REGION=...`. It also forecasts tomorrow again. The API uses the old model within about a minute.
 
+## Backups
+
+Forecasts, models and raw data only exist on this computer. The sources change old values and do not keep old weather forecasts forever, so they cannot be made again.
+
+1. Set `BACKUP_DIR` in `.env` to a folder on another disk or in a cloud drive. A backup on the same disk does not help when the disk breaks.
+2. Run `make backup` once a week, and always before a big change. It takes a few seconds, and nothing has to stop. Raw files are only copied once.
+3. Run `make check-backup` from time to time. It restores the newest backup into temporary containers, counts the rows and loads the models in use.
+
+**On a new computer:** clone the repository, copy your `.env`, run `make up` and then `make restore`. After that, `make start` runs everything as before. On a computer that already has forecasts, `make restore` stops, unless you add `REPLACE=yes`.
+
+A backup does not contain `.env`. Keep your passwords in a password manager.
+
 ## Alerts on your phone
 
 1. In Telegram, write `/newbot` to @BotFather and follow the steps.

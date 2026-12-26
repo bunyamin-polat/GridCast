@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down
+.PHONY: help setup lint format test check data backtest tune search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -53,6 +53,15 @@ up: .env  ## Start Postgres, MLflow (http://localhost:5001), Prefect (http://loc
 	@mkdir -p data/interim
 	$(COMPOSE) up --detach --wait
 	$(COMPOSE) exec -T postgres sh < deploy/compose/postgres/create-reader.sh
+
+backup: .env  ## Save forecasts, models and raw data to BACKUP_DIR (see .env)
+	deploy/backup/backup.sh
+
+check-backup: .env  ## Restore the newest backup into temporary containers and load its models
+	deploy/backup/check.sh
+
+restore: .env  ## Put the newest backup, or FROM=folder, into the running services
+	deploy/backup/restore.sh
 
 down:  ## Stop everything and keep the data
 	$(COMPOSE) --profile app down

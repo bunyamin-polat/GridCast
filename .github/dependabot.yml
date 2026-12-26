@@ -1,0 +1,19 @@
+# Once a month, one pull request with the updates of each kind. Security updates come right away.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: monthly }
+    groups: { python: { patterns: ["*"] } }
+    ignore:
+      # These must have the same version as their servers in deploy/compose/compose.yaml.
+      - dependency-name: mlflow*
+      - dependency-name: prefect
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: monthly }
+    groups: { web: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

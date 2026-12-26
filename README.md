@@ -44,6 +44,7 @@ make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
 make challenge # compare changed features or settings with the model in use
 make shadow   # let a second model forecast in the background
+make backup   # save forecasts, models and raw data, see the runbook
 make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000
 make start    # run everything in Docker: services, API and scheduled jobs
@@ -220,3 +221,7 @@ Only services in Docker are included. Commands that you run yourself, such as `m
 ## Decisions
 
 Short notes on why things are built this way are in [`docs/adr/`](docs/adr/).
+
+## License
+
+The code has the [MIT license](LICENSE). The data belongs to its sources and has their conditions.
