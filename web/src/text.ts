@@ -28,11 +28,11 @@ export const REGION_TEXT: Record<string, RegionText> = {
     whole: 'The state',
     weatherIn: 'in New York City',
     collect:
-      'Past use from the US energy agency EIA, and weather forecasts for all 11 zones of the state’s grid.',
+      'Past use from NYISO, the operator of the state’s grid, and weather forecasts for all 11 zones of that grid.',
     model:
       'The model has two steps: a linear model learns how much each degree matters, and XGBoost learns the rest.',
     test: 'Its average error was 688 MWh per hour, or 4.0%. The simple forecast had 9.5%.',
-    source: 'Electricity data by the U.S. Energy Information Administration.',
+    source: 'Electricity data by the New York Independent System Operator (NYISO).',
   },
 }
 

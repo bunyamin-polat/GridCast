@@ -34,7 +34,7 @@ def fetch(client: httpx.Client, url: str, is_complete: Callable[[bytes], bool]) 
     raise AssertionError("unreachable")
 
 
-def newest_saved(folder: Path) -> Path | None:
+def newest_saved(folder: Path, suffix: str = ".csv.gz") -> Path | None:
     """Return the newest saved version of a file, to use when the source is down."""
-    saved = sorted(folder.glob("*.csv*"))
+    saved = sorted(folder.glob(f"*{suffix}"))
     return saved[-1] if saved else None

@@ -90,3 +90,16 @@ def test_missing_hours_take_the_value_of_the_day_before() -> None:
     assert filled["demand_mwh"].tolist()[48:] == values.tolist()[24:48]
     with pytest.raises(DataQualityError, match="24 hours of demand are missing, the limit is 23"):
         fill_missing_hours(demand, max_hours=23, days_back=[1, 2])
+
+
+def test_zones_are_removed_together_with_the_total() -> None:
+    raw = make_raw([15_000, 0, 16_000, None])
+    raw["demand_mwh_buffalo"] = [1_500.0, 1_500.0, 1_600.0, 1_700.0]
+
+    recent = clean_recent_demand(raw, HOURS, 5_000, 45_000)
+    assert recent["demand_mwh_buffalo"].isna().tolist() == [False, True, False, True]
+    assert clean_demand(raw, HOURS, 5_000, 45_000, 0.5).equals(recent)
+
+    # At 03:00, only the first two hours are published.
+    known = hide_unpublished(raw, HOURS[3], published_after_hours=2)
+    assert known["demand_mwh_buffalo"].isna().tolist() == [False, False, True, True]

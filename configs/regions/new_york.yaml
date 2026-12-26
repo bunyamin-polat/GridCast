@@ -12,10 +12,24 @@ split:
   test: {start: 2026-01-01, end: 2026-11-30}
 
 demand:
-  source: eia
-  region: NYIS
-  # EIA publishes an hour about one hour after it ends.
+  # The grid operator. EIA publishes the same numbers a day later (source: eia, region: NYIS).
+  source: nyiso
+  # An hour is published less than one hour after it ends.
   published_after_hours: 2
+  # The 11 zones of the state's grid. Each one uses the weather point with the same name, and New
+  # York City uses the main point.
+  zones:
+    buffalo: WEST
+    rochester: GENESE
+    syracuse: CENTRL
+    plattsburgh: NORTH
+    utica: MHK VL
+    albany: CAPITL
+    poughkeepsie: HUD VL
+    yorktown: MILLWD
+    yonkers: DUNWOD
+    new_york_city: N.Y.C.
+    long_island: LONGIL
   # Starts before the training period, so the longest lag (336 hours) exists on its first day.
   period: {start: 2021-03-15, end: 2026-11-30}
   # Hourly demand from 2021 to 2025 was between 11,000 and 32,000 MWh. Values far outside that
@@ -109,9 +123,7 @@ forecast:
 
 schedule:
   # Local time, written as "minute hour day month weekday".
-  # The forecast runs at 10:00, so there is one early. It runs again at 10:50 and replaces the
-  # first one, because the newest EIA file appeared at 10:45 on 24 December 2026.
-  forecast: "0,50 10 * * *"
+  forecast: "0 10 * * *"
   compare: "30 11 * * *"
   retrain: "0 12 1 * *"
 

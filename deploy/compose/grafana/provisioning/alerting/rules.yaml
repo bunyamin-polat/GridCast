@@ -140,7 +140,8 @@ groups:
         refId: A
         rawSql: >-
           WITH local AS (SELECT *, now() AT TIME ZONE timezone AS clock FROM regions) SELECT l.name, (l.clock::date
-          - max((a.target_time AT TIME ZONE l.timezone)::date) - l.normal_delay_days)::int AS days_late FROM local
+          - max(((a.target_time + interval '1 hour') AT TIME ZONE l.timezone)::date - 1) - l.normal_delay_days)::int
+          AS days_late FROM local
           l JOIN actuals a ON a.region = l.region AND a.demand_mwh IS NOT NULL GROUP BY l.name, l.clock, l.normal_delay_days
         format: table
         rawQuery: true

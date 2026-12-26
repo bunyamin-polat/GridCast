@@ -65,9 +65,11 @@ class PlausibleRange(_Settings):
 
 
 class Demand(_Settings):
-    source: Literal["eia", "ewz"]
+    source: Literal["nyiso", "eia", "ewz"]
     # The name of the region in a source that has several.
     region: str | None = None
+    # Our name for each zone of the region, and its name in the source.
+    zones: dict[str, str] = {}
     # How many hours after its start an hour is published, in the slowest normal case.
     published_after_hours: int = Field(ge=1)
     period: Period
@@ -206,6 +208,13 @@ class Config(_Settings):
             raise ValueError("backtest blocks must be in time order")
         if starts[0] != validation.start or starts[-1] > validation.end:
             raise ValueError("backtest blocks must cover exactly the validation period")
+        return self
+
+    @model_validator(mode="after")
+    def _check_every_zone_has_weather(self) -> Self:
+        without = set(self.demand.zones) - set(self.weather.other_points)
+        if len(without) > 1:
+            raise ValueError(f"only one zone can use the main weather point, not {sorted(without)}")
         return self
 
     @model_validator(mode="after")
