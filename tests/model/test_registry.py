@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from mlflow.exceptions import MlflowException
 
-from gridcast.adapters.registry import CHALLENGER, CHAMPION, Registry, RegistrySettings
+from gridcast.adapters.registry import CHALLENGER, CHAMPION, SHADOW, Registry, RegistrySettings
 from gridcast.training.models import make_model
 
 FEATURES = pd.DataFrame(
@@ -39,7 +39,9 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
     return Registry(settings)
 
 
-def record(registry: Registry, tmp_path: Path, name: str | None) -> str | None:
+def record(
+    registry: Registry, tmp_path: Path, name: str | None, alias: str = CHALLENGER
+) -> str | None:
     report = tmp_path / "report.csv"
     report.write_text("mae\n1\n")
     model = None
@@ -53,6 +55,7 @@ def record(registry: Registry, tmp_path: Path, name: str | None) -> str | None:
         files=[report],
         model=model,
         example=FEATURES.head(5),
+        alias=alias,
     )
 
 
@@ -105,3 +108,12 @@ def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
     names = list(saved.model.feature_names_in_)
     assert names == list(champion.model.feature_names_in_)
     assert set(names) <= set(FEATURES)
+
+
+def test_a_shadow_never_waits_for_promotion(registry: Registry, tmp_path: Path) -> None:
+    version = record(registry, tmp_path, "xgboost", alias=SHADOW)
+
+    assert registry.find(SHADOW) == version
+    assert registry.find(CHALLENGER) is None
+    with pytest.raises(LookupError, match="no challenger"):
+        registry.promote()

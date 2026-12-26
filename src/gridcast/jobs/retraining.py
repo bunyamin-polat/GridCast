@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from gridcast.adapters.forecast_store import open_store
-from gridcast.adapters.registry import CHALLENGER, RegisteredModel, Registry
+from gridcast.adapters.registry import CHALLENGER, SHADOW, RegisteredModel, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.quality import fingerprint
@@ -103,6 +103,40 @@ def run_setup_challenge(config: Config) -> None:
     data = fingerprint(demand, weather)
     version = register(config, registry, champion, model, challenge, dataset, data, trained_until)
     logger.info("decision: version %s passed. Use `make promote` to put it in use", version)
+
+
+def run_shadow_training(config: Config) -> None:
+    """Train the model that runs in the background, on the same days as the model in use.
+
+    It does not have to pass the quality gate, because nobody sees its forecasts.
+    """
+    name = config.models.shadow
+    if name is None:
+        logger.info("this region has no model for the background, see `shadow` in its settings")
+        return
+    champion = load_champion(config)
+    trained_until = date.fromisoformat(champion.tags["trained_until"])
+    first = first_fair_day(champion, config.features.safe_lag_hours)
+    demand, weather = load_all_tables(config, first)
+    dataset = make_dataset(config, demand, weather, config.split.train.start, trained_until)
+    model = fit(model_from_config(config, name), dataset)
+    report_checks(check_weather_response(model, config))
+    version = Registry(config.registry).record(
+        parameters={"model": name, **config.models.parameters[name]},
+        metrics={},
+        tags={
+            "region": config.region.key,
+            "code": code_version(),
+            "data": fingerprint(demand, weather),
+            "trained_until": trained_until.isoformat(),
+            "gate": "not needed, runs in the background",
+        },
+        files=[*config.sources],
+        model=model,
+        example=select_inputs(model, dataset).dropna().head(5),
+        alias=SHADOW,
+    )
+    logger.info("version %s (%s) forecasts in the background from now on", version, name)
 
 
 def register(

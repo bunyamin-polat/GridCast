@@ -42,6 +42,7 @@ make backfill # forecast past days as if it were that morning
 make compare  # compare stored forecasts with actual demand
 make retrain  # check the model on new data and let a new one compete
 make challenge # compare changed features or settings with the model in use
+make shadow   # let a second model forecast in the background
 make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000
 make start    # run everything in Docker: services, API and scheduled jobs
@@ -169,6 +170,8 @@ There is always a forecast for tomorrow:
 
 `make retrain` checks the model in use on the newest days. Once there are 28 of them, a new model competes with it week by week. Neither model has seen the week it forecasts. If the new model passes the quality gate and is at least as good, a person decides whether to use it.
 
+A new idea can also run in the background first. `make shadow` trains a second model that forecasts every morning, without showing the result. The dashboard compares it with the model in use ([decision 16](docs/adr/0016-a-model-in-the-background.md)).
+
 ## Dashboard
 
 Open http://localhost:3000/d/gridcast to see both regions at a glance:
@@ -176,6 +179,7 @@ Open http://localhost:3000/d/gridcast to see both regions at a glance:
 - Is tomorrow's forecast ready, and does it come from the model?
 - How large was the error on the last days, next to the simple forecast?
 - Is the demand data late, and how late was it on each day?
+- How good is the model that runs in the background?
 - How fast is the API, and does it have errors?
 
 The numbers about forecasts are updated by the daily `compare` job.

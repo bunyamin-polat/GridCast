@@ -24,7 +24,7 @@ With `make backtest`, every group of hours improved: holidays from 797 to 631 MW
 
 **Check on new days:** on 2-24 December 2026, the new model had an error of 364 MWh and the model in use 356. So it did not pass the quality gate. With 23 days, this is a tie: the new model was better on 12 of them, and the 95% range of the difference is -20 to +39 MWh. We do not change the model to fit these days, and we do not loosen the gate. December also cannot show the gain on hot days.
 
-**Next step:** compare again at the end of January 2027: choose `final: zones` for New York and run `make challenge`. That gives about 60 new days if version 6 is still in use. On 1 January, the monthly check can propose a new model. If that one is used, the count starts again and only about 30 days are left.
+**Next step:** the model runs in the background from now on ([decision 16](0016-a-model-in-the-background.md)). Compare again at the end of January 2027: choose `final: zones` for New York and run `make challenge`. That gives about 60 new days if version 6 is still in use. On 1 January, the monthly check can propose a new model. If that one is used, the count starts again and only about 30 days are left.
 
 **Cost:**
 

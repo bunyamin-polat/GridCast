@@ -7,13 +7,13 @@ from math import ceil
 
 import pandas as pd
 
-from gridcast.adapters.forecast_store import open_store
-from gridcast.adapters.registry import RegisteredModel, Registry
+from gridcast.adapters.forecast_store import ForecastStore, open_store
+from gridcast.adapters.registry import SHADOW, RegisteredModel, Registry
 from gridcast.config import Config
 from gridcast.core.calendar import hours_in_days
 from gridcast.core.demand import newest_known_hour
 from gridcast.core.drift import find_unseen_values
-from gridcast.inference.batch import DayForecast, forecast_day
+from gridcast.inference.batch import DayForecast, forecast_day, model_forecast
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.monitoring.performance import compare_forecasts
@@ -39,6 +39,7 @@ def run_forecast(config: Config) -> None:
     record_newest_demand(config, demand)
     if forecast.features is not None:
         check_for_unseen_inputs(config, day, forecast.features)
+        forecast_in_background(config, forecast)
 
     local = forecast.values.tz_convert(config.timezone)
     logger.info(
@@ -62,6 +63,45 @@ def record_newest_demand(config: Config, demand: pd.DataFrame) -> None:
     with open_store(config.region.key, **config.database.model_dump()) as store:
         store.save_arrival(newest.to_pydatetime(), datetime.now(UTC))
     logger.info("newest demand: %s", f"{newest.tz_convert(config.timezone):%d %B %H:%M}")
+
+
+def forecast_in_background(config: Config, real: DayForecast) -> None:
+    """Let the shadow model forecast the same day with the same inputs, if there is one.
+
+    The real forecast is already stored. Whatever goes wrong here must not change that.
+    """
+    try:
+        registry = Registry(config.registry)
+        if registry.find(SHADOW) is None:
+            return
+        shadow = registry.load(SHADOW)
+        values = model_forecast(shadow.model, real.features, real.values.index, config)
+        with open_store(config.region.key, **config.database.model_dump()) as store:
+            store.save_shadow(values, real.issue_time.to_pydatetime(), shadow.version)
+    except Exception:
+        logger.exception("the model in the background failed, the real forecast is not affected")
+        return
+    difference = (values - real.values).abs().mean()
+    logger.info(
+        "version %s forecast in the background, %.0f MWh away from the real forecast on average",
+        shadow.version,
+        difference,
+    )
+
+
+def report_shadow(store: ForecastStore) -> None:
+    """Log how the model in the background does, compared with the model in use."""
+    result = store.read_shadow_result()
+    if result is not None:
+        logger.info(
+            "in the background: version %s has an error of %.1f, the model in use %.1f. Better on"
+            " %d of %d days",
+            result["shadow_version"],
+            result["shadow_error"],
+            result["model_error"],
+            result["better"],
+            result["days"],
+        )
 
 
 def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -> None:
@@ -149,6 +189,7 @@ def run_comparison(config: Config) -> None:
             )
         )
         store.save_actuals(table)
+        report_shadow(store)
         stored = store.read(hours[0].to_pydatetime(), hours[-1].to_pydatetime())
 
     forecasts = {"stored": stored.set_index("time")["forecast_mwh"], **others}

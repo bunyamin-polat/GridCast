@@ -73,6 +73,18 @@ CREATE TABLE IF NOT EXISTS demand_arrivals (
     newest_hour timestamptz NOT NULL,  -- start of the newest hour with a value
     PRIMARY KEY (region, checked_at)
 );
+
+-- Forecasts of a model that only runs in the background. They have their own table, so they can
+-- never be shown as the real forecast.
+CREATE TABLE IF NOT EXISTS shadow_forecasts (
+    region        text             NOT NULL,
+    target_time   timestamptz      NOT NULL,
+    issue_time    timestamptz      NOT NULL,
+    model_version text             NOT NULL,
+    forecast_mwh  double precision NOT NULL,
+    saved_at      timestamptz      NOT NULL DEFAULT now(),
+    PRIMARY KEY (region, target_time, issue_time, model_version)
+);
 """
 
 CREATE_VIEWS = """
@@ -113,6 +125,22 @@ FROM (
     WHERE (checked_at AT TIME ZONE timezone)::time >= '10:00'
 ) AS checks
 ORDER BY region, day, checked_at;
+
+-- The model in use and the model in the background, on the same hours.
+CREATE OR REPLACE VIEW shadow_errors AS
+SELECT region,
+       (target_time AT TIME ZONE timezone)::date AS day,
+       shadow.model_version                      AS shadow_version,
+       count(*)                                  AS hours,
+       avg(demand_mwh)                           AS average_demand,
+       avg(abs(best.forecast_mwh - demand_mwh))   AS model_error,
+       avg(abs(shadow.forecast_mwh - demand_mwh)) AS shadow_error
+FROM shadow_forecasts AS shadow
+JOIN best_forecasts AS best USING (region, target_time, issue_time)
+JOIN actuals USING (region, target_time)
+JOIN regions USING (region)
+WHERE demand_mwh IS NOT NULL AND best.source = 'model'
+GROUP BY 1, 2, 3;
 """
 
 # Two jobs can start at the same moment. The lock makes one wait until the other is done.
@@ -154,6 +182,23 @@ DO UPDATE SET source = EXCLUDED.source,
               forecast_mwh = EXCLUDED.forecast_mwh,
               problem = EXCLUDED.problem,
               saved_at = now()
+"""
+
+SAVE_SHADOW = """
+INSERT INTO shadow_forecasts (region, target_time, issue_time, model_version, forecast_mwh)
+VALUES (%s, %s, %s, %s, %s)
+ON CONFLICT (region, target_time, issue_time, model_version)
+DO UPDATE SET forecast_mwh = EXCLUDED.forecast_mwh, saved_at = now()
+"""
+
+# Only full days, like everywhere else.
+READ_SHADOW = """
+SELECT shadow_version, count(*) AS days,
+       count(*) FILTER (WHERE shadow_error < model_error) AS better,
+       sum(model_error * hours) / sum(hours)  AS model_error,
+       sum(shadow_error * hours) / sum(hours) AS shadow_error
+FROM shadow_errors WHERE region = %s AND hours >= 23
+GROUP BY shadow_version ORDER BY max(day) DESC LIMIT 1
 """
 
 SAVE_INPUTS = """
@@ -283,6 +328,20 @@ class ForecastStore:
         ]
         with self._connection.cursor() as cursor:
             cursor.executemany(SAVE, rows)
+
+    def save_shadow(self, values: pd.Series, issue_time: datetime, model_version: str) -> None:
+        """Store what the model in the background says, away from the real forecasts."""
+        rows = [
+            (self._region, time.to_pydatetime(), issue_time, model_version, float(value))
+            for time, value in values.items()
+        ]
+        with self._connection.cursor() as cursor:
+            cursor.executemany(SAVE_SHADOW, rows)
+
+    def read_shadow_result(self) -> dict[str, Any] | None:
+        """Compare the newest model in the background with the model in use, on full days."""
+        with self._connection.cursor(row_factory=dict_row) as cursor:
+            return cursor.execute(READ_SHADOW, (self._region,)).fetchone()
 
     def save_inputs(self, features: pd.DataFrame, issue_time: datetime) -> None:
         """Save what the model saw. `time` holds the start of each hour."""

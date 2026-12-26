@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge shadow schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -113,6 +113,9 @@ smoke-test:  ## Check that the running API and web page answer
 
 challenge:  ## Compare changed features or settings with the model in use, on new days
 	uv run python -m gridcast.cli challenge --region $(REGION)
+
+shadow:  ## Train a model that forecasts in the background, without showing the result
+	uv run python -m gridcast.cli shadow --region $(REGION)
 
 telegram:  ## Connect your Telegram bot for alerts (paste its token in .env first)
 	uv run python deploy/telegram.py
