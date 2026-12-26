@@ -141,19 +141,17 @@ smoke-test:  ## Check that the running API and web page answer
 		echo " /forecast: $$code"; test "$$code" = 200 -o "$$code" = 404
 	curl --fail --silent --show-error $(ADDRESS)/ | grep --quiet '<div id="root">'
 
-# The theme prints a long notice about its successor. See docs/adr/0023-a-website-from-the-code.md.
-MKDOCS := NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs
+ZENSICAL := uv run --group docs zensical
 
 docs:  ## Build the website from docs/ and the code. A broken link is an error
-	@# Not with --quiet: it hides the warnings, and then --strict does not see them.
-	$(MKDOCS) build --strict
+	$(ZENSICAL) build --strict --clean
 	@# The description of the tables comes from dbt. This needs no database.
 	uv run --group dbt dbt parse --quiet $(DBT_FOLDERS)
 	uv run --group dbt dbt docs generate --quiet --static --empty-catalog --no-compile $(DBT_FOLDERS)
 	@mkdir -p site/tables && cp dbt/target/static_index.html site/tables/index.html
 
 docs-open:  ## Show the website on http://localhost:8001 while you change it
-	$(MKDOCS) serve --dev-addr localhost:8001
+	$(ZENSICAL) serve --dev-addr localhost:8001
 
 KUBECTL := kubectl --kubeconfig .kube/config
 
