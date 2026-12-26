@@ -20,11 +20,11 @@ We compared the ideas on the 2025 validation period (MAE in MWh, average of two 
 
 One model is better than 11, because the zones can learn from each other. It is also faster to train. It has 11 times the data, so it can use more trees.
 
-With `make backtest`, every group of hours improved: holidays from 797 to 631 MWh, the coldest days from 484 to 364, the hottest days from 556 to 519. We also repeated the heat wave test: without the hottest days in the training data, the error on such days fell from 789 to 527 MWh.
+With `make backtest`, every group of hours improved: holidays from 797 to 631 MWh, the coldest days from 484 to 364, the hottest days from 556 to 519. We also repeated the heat wave test: without the hottest days in the training data, the error on such days fell from 789 to 527 MWh. (Decision 12 has 755 instead of 789, because it is the average forecast of two seeds.)
 
 **Check on new days:** on 2-24 December 2026, the new model had an error of 364 MWh and the model in use 356. So it did not pass the quality gate. With 23 days, this is a tie: the new model was better on 12 of them, and the 95% range of the difference is -20 to +39 MWh. We do not change the model to fit these days, and we do not loosen the gate. December also cannot show the gain on hot days.
 
-**Next step:** compare again at the end of January 2027, with about 60 new days: choose `final: zones` for New York and run `make challenge`.
+**Next step:** compare again at the end of January 2027: choose `final: zones` for New York and run `make challenge`. That gives about 60 new days if version 6 is still in use. On 1 January, the monthly check can propose a new model. If that one is used, the count starts again and only about 30 days are left.
 
 **Cost:**
 
