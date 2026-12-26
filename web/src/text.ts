@@ -5,6 +5,7 @@ type RegionText = {
   whole: string
   weatherIn: string
   collect: string
+  model: string
   test: string
   source: string
   note?: string
@@ -17,7 +18,8 @@ export const REGION_TEXT: Record<string, RegionText> = {
     weatherIn: 'in Zurich',
     collect:
       'Past use from ewz, the electricity company of the city, and a weather forecast. The data on past use is about a week late, so the model works without the newest days.',
-    test: 'Average error in that test: 8.0 MWh per hour, or 2.6%. The simple forecast had 6.0%.',
+    model: 'The model is XGBoost.',
+    test: 'Its average error was 8.0 MWh per hour, or 2.6%. The simple forecast had 6.0%.',
     source: 'Electricity data by ewz and the city of Zurich (CC0).',
     note: 'This is a short period. In the test from January to November 2026, the error was 56% smaller.',
   },
@@ -27,7 +29,9 @@ export const REGION_TEXT: Record<string, RegionText> = {
     weatherIn: 'in New York City',
     collect:
       'Past use from the US energy agency EIA, and weather forecasts for all 11 zones of the state’s grid.',
-    test: 'Average error of the first version in that test: 688 MWh per hour, or 4.0%. The simple forecast had 9.5%.',
+    model:
+      'The model has two steps: a linear model learns how much each degree matters, and XGBoost learns the rest.',
+    test: 'Its average error was 688 MWh per hour, or 4.0%. The simple forecast had 9.5%.',
     source: 'Electricity data by the U.S. Energy Information Administration.',
   },
 }

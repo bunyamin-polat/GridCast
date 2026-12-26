@@ -81,6 +81,8 @@ test('says when most electricity is used, and starts with Zurich', async () => {
   expect(screen.getByText('Tomorrow, Saturday 26 December')).toBeTruthy()
   expect(screen.getByText('300 MWh')).toBeTruthy()
   expect(screen.getByText('Model 1, made 25 December at 10:00')).toBeTruthy()
+  expect(screen.getByText(/^Temperature in Zurich, forecast about two days earlier/)).toBeTruthy()
+  expect(screen.getByText(/The model is XGBoost\. The first version was tested once/)).toBeTruthy()
   expect(screen.getByText(/quiet: about 18% less/)).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Lately, the forecast was off by 2.4% on average' })).toBeTruthy()
   expect(screen.getByText(/50% smaller than with a simple rule: take the value from the same hour two weeks ago/)).toBeTruthy()

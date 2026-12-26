@@ -47,7 +47,8 @@ export function HowItWorks({ region }: { region: string }) {
           <div>
             <h3>For engineers</h3>
             <p>
-              XGBoost, tested once on January to November 2026, a period it had never seen. {text.test} MLflow keeps the
+              {text.model} The first version was tested once on January to November 2026, a period it had never seen.{' '}
+              {text.test} MLflow keeps the
               models, Prefect runs the jobs, FastAPI serves this page, and Grafana watches all of it.
             </p>
           </div>
