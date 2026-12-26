@@ -1,4 +1,8 @@
-"""Stores forecasts in Postgres."""
+"""Stores forecasts in Postgres.
+
+The tables are created here. The views on top of them, such as `best_forecasts` and `daily_errors`,
+are in the folder `dbt/`.
+"""
 
 import json
 import os
@@ -92,64 +96,8 @@ CREATE TABLE IF NOT EXISTS shadow_forecasts (
 
 # The issue time is always 10:00 the day before, so the day itself begins 14 hours later. A
 # forecast that was saved after that is a calculation about the past, not what we really said.
+# The view best_forecasts uses the same rule: dbt/macros/made_in_time.sql.
 IN_TIME = "saved_at < issue_time + interval '14 hours'"
-
-CREATE_VIEWS = f"""
--- One row per hour. A forecast that was made in time always wins, so the past never changes. Then
--- a model forecast wins over the fallback, then the newest one.
-CREATE OR REPLACE VIEW best_forecasts AS
-SELECT DISTINCT ON (region, target_time)
-       region, target_time, forecast_mwh, source, model_version, issue_time, saved_at, problem
-FROM forecasts
-ORDER BY region, target_time, ({IN_TIME}) DESC, (source = 'model') DESC, saved_at DESC;
-
--- One row per local day with known demand. All errors use the same hours.
-CREATE OR REPLACE VIEW daily_errors AS
-SELECT region,
-       (target_time AT TIME ZONE timezone)::date AS day,
-       count(*)                                  AS hours,
-       avg(demand_mwh)                           AS average_demand,
-       avg(abs(forecast_mwh - demand_mwh))       AS model_error,
-       avg(abs(naive_mwh - demand_mwh))          AS naive_error,
-       avg(abs(operator_mwh - demand_mwh))       AS operator_error,
-       bool_or(source = 'fallback')              AS used_fallback,
-       avg(expected_error)                       AS expected_error
-FROM actuals
-JOIN best_forecasts USING (region, target_time)
-JOIN regions USING (region)
-WHERE demand_mwh IS NOT NULL
-GROUP BY 1, 2;
-
--- How old the newest full day was when the daily forecast was made: 1 means yesterday. Checks
--- before 10:00 are left out, because more data can still arrive before the forecast.
-CREATE OR REPLACE VIEW demand_delays AS
-SELECT DISTINCT ON (region, day)
-       region, day, checked_at, day - newest_day AS days_behind
-FROM (
-    SELECT region, checked_at,
-           (checked_at AT TIME ZONE timezone)::date                                AS day,
-           ((newest_hour + interval '1 hour') AT TIME ZONE timezone)::date - 1     AS newest_day
-    FROM demand_arrivals JOIN regions USING (region)
-    WHERE (checked_at AT TIME ZONE timezone)::time >= '10:00'
-) AS checks
-ORDER BY region, day, checked_at;
-
--- The model in use and the model in the background, on the same hours.
-CREATE OR REPLACE VIEW shadow_errors AS
-SELECT region,
-       (target_time AT TIME ZONE timezone)::date AS day,
-       shadow.model_version                      AS shadow_version,
-       count(*)                                  AS hours,
-       avg(demand_mwh)                           AS average_demand,
-       avg(abs(best.forecast_mwh - demand_mwh))   AS model_error,
-       avg(abs(shadow.forecast_mwh - demand_mwh)) AS shadow_error
-FROM shadow_forecasts AS shadow
-JOIN best_forecasts AS best USING (region, target_time, issue_time)
-JOIN actuals USING (region, target_time)
-JOIN regions USING (region)
-WHERE demand_mwh IS NOT NULL AND best.source = 'model'
-GROUP BY 1, 2, 3;
-"""
 
 # Two jobs can start at the same moment. The lock makes one wait until the other is done.
 LOCK = "SELECT pg_advisory_xact_lock(hashtext('gridcast tables'))"
@@ -308,8 +256,8 @@ class ForecastStore:
         self._region = region
 
     def create_tables(self) -> None:
-        """Create or update the tables and views. Safe to run again."""
-        for statement in (LOCK, CREATE_TABLES, CREATE_VIEWS):
+        """Create or update the tables. Safe to run again. The views come from dbt."""
+        for statement in (LOCK, CREATE_TABLES):
             self._connection.execute(statement)
 
     def save(

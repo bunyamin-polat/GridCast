@@ -9,6 +9,7 @@ from gridcast.logs import configure_logging, run_job
 
 COMMANDS = {
     "data": data.run_data,
+    "tables": data.run_tables,
     "backtest": training.run_validation,
     "backtest-all": partial(training.run_validation, all_models=True),
     "train": training.run_training,

@@ -1,0 +1,43 @@
+# The tables that the program fills. It also creates them, see forecast_store.py.
+sources:
+  - name: gridcast
+    schema: "{{ target.schema }}"
+    description: Filled by the daily jobs.
+    tables:
+      - name: forecasts
+        description: Every forecast we ever stored, one row per hour. One hour can have several.
+        columns:
+          - name: region
+            data_tests: [not_null]
+          - name: target_time
+            description: Start of the hour that is forecast.
+          - name: issue_time
+            description: When the forecast is made, always 10:00 on the day before.
+          - name: source
+            description: A model, or the simple rule for days when the model cannot run.
+            data_tests:
+              - accepted_values: {arguments: {values: [model, fallback]}}
+          - name: saved_at
+            description: When the row was written.
+          - name: low_mwh
+            description: The real demand is between this and `high_mwh` 8 out of 10 times.
+      - name: actuals
+        description: What really happened, next to the forecasts of others. One row per hour.
+        columns:
+          - name: demand_mwh
+            description: Real demand. Empty until it is published.
+          - name: naive_mwh
+            description: The simple forecast, the same hour in the newest known week.
+          - name: operator_mwh
+            description: The forecast of the grid operator. Only New York has one.
+          - name: expected_error
+            description: The error that is normal for the model in this month.
+      - name: regions
+        description: Names and time zones.
+        columns:
+          - name: region
+            data_tests: [not_null, unique]
+      - name: demand_arrivals
+        description: The newest demand that was published each time a job looked.
+      - name: shadow_forecasts
+        description: Forecasts of the model that only runs in the background.

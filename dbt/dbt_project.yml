@@ -1,0 +1,15 @@
+# The views on top of our Postgres tables. `make views` builds them, `make test-views` checks them.
+name: gridcast
+version: "1.0"
+profile: gridcast
+
+model-paths: [models]
+macro-paths: [macros]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  gridcast:
+    # A view has no data of its own. It is always as new as the tables below it.
+    +materialized: view

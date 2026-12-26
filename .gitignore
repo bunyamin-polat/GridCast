@@ -21,6 +21,11 @@ node_modules/
 /models/
 /mlruns/
 
+# Made by dbt
+/dbt/target/
+/dbt/logs/
+/dbt/.user.yml
+
 # Notebooks / OS / IDE
 .ipynb_checkpoints/
 .DS_Store

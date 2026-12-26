@@ -37,4 +37,6 @@ if [ -d "$BACKUP_DIR/raw" ]; then rsync -a --ignore-existing "$BACKUP_DIR/raw/" 
 # shellcheck disable=SC2086
 [ -z "$running" ] || compose --profile app up --detach --wait $running
 compose exec -T postgres sh < deploy/compose/postgres/create-reader.sh
+# The backup can be older than the code, and its views too.
+make views
 echo "restored $folder"

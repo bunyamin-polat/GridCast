@@ -1,0 +1,96 @@
+# Small made-up tables, and what the view must make of them.
+unit_tests:
+  - name: what_we_said_in_time_never_changes
+    description: Another model calculates the day again, three days later. The first forecast stays.
+    model: best_forecasts
+    given:
+      - input: source('gridcast', 'forecasts')
+        rows:
+          - &hour {region: zurich, target_time: "2026-12-26 11:00+01", issue_time: "2026-12-25 10:00+01", model_version: "1", source: model, forecast_mwh: 300, saved_at: "2026-12-25 10:01+01"}
+          - {<<: *hour, model_version: "2", forecast_mwh: 350, saved_at: "2026-12-28 09:00+01"}
+    expect:
+      rows:
+        - {region: zurich, model_version: "1", forecast_mwh: 300}
+
+  - name: a_fallback_in_time_wins_over_a_model_that_came_too_late
+    model: best_forecasts
+    given:
+      - input: source('gridcast', 'forecasts')
+        rows:
+          - {<<: *hour, model_version: naive, source: fallback, forecast_mwh: 280}
+          - {<<: *hour, model_version: "2", forecast_mwh: 350, saved_at: "2026-12-26 00:00+01"}
+    expect:
+      rows:
+        - {source: fallback, forecast_mwh: 280}
+
+  - name: before_the_day_begins_a_model_wins_and_then_the_newest_one
+    model: best_forecasts
+    given:
+      - input: source('gridcast', 'forecasts')
+        rows:
+          - {<<: *hour, model_version: "1", forecast_mwh: 300}
+          - {<<: *hour, model_version: "2", forecast_mwh: 310, saved_at: "2026-12-25 20:00+01"}
+          - {<<: *hour, model_version: naive, source: fallback, forecast_mwh: 280, saved_at: "2026-12-25 23:59+01"}
+    expect:
+      rows:
+        - {model_version: "2", forecast_mwh: 310}
+
+  - name: a_day_is_a_local_day_and_hours_without_demand_do_not_count
+    description: 23:30 UTC on the 25th is already the 26th in Zurich.
+    model: daily_errors
+    given:
+      - input: ref('best_forecasts')
+        rows:
+          - {region: zurich, target_time: "2026-12-25 23:00+00", forecast_mwh: 310, source: model}
+          - {region: zurich, target_time: "2026-12-26 00:00+00", forecast_mwh: 290, source: fallback}
+          - {region: zurich, target_time: "2026-12-26 01:00+00", forecast_mwh: 999, source: model}
+      - input: source('gridcast', 'actuals')
+        rows:
+          - {region: zurich, target_time: "2026-12-25 23:00+00", demand_mwh: 300, naive_mwh: 320}
+          - {region: zurich, target_time: "2026-12-26 00:00+00", demand_mwh: 310, naive_mwh: 310}
+          - {region: zurich, target_time: "2026-12-26 01:00+00", demand_mwh: null, naive_mwh: 300}
+      - input: source('gridcast', 'regions')
+        rows:
+          - {region: zurich, timezone: Europe/Zurich}
+    expect:
+      rows:
+        - {region: zurich, day: 2026-12-26, hours: 2, average_demand: 305, model_error: 15, naive_error: 10, operator_error: null, used_fallback: true}
+
+  - name: only_the_first_check_after_ten_counts
+    model: demand_delays
+    given:
+      - input: source('gridcast', 'demand_arrivals')
+        rows:
+          # The newest full day is the 18th: its last hour starts at 23:00.
+          - {region: zurich, checked_at: "2026-12-22 00:30+01", newest_hour: "2026-12-17 23:00+01"}
+          - {region: zurich, checked_at: "2026-12-22 10:00+01", newest_hour: "2026-12-18 23:00+01"}
+          - {region: zurich, checked_at: "2026-12-22 11:30+01", newest_hour: "2026-12-19 23:00+01"}
+      - input: source('gridcast', 'regions')
+        rows:
+          - {region: zurich, timezone: Europe/Zurich}
+    expect:
+      rows:
+        - {region: zurich, day: 2026-12-22, days_behind: 4}
+
+  - name: the_background_is_only_compared_with_a_model
+    description: On the second hour the simple rule was used, so comparing would not be fair.
+    model: shadow_errors
+    given:
+      - input: ref('best_forecasts')
+        rows:
+          - {region: zurich, target_time: "2026-12-26 10:00+01", issue_time: "2026-12-25 10:00+01", forecast_mwh: 310, source: model}
+          - {region: zurich, target_time: "2026-12-26 11:00+01", issue_time: "2026-12-25 10:00+01", forecast_mwh: 400, source: fallback}
+      - input: source('gridcast', 'shadow_forecasts')
+        rows:
+          - {region: zurich, target_time: "2026-12-26 10:00+01", issue_time: "2026-12-25 10:00+01", model_version: "7", forecast_mwh: 303}
+          - {region: zurich, target_time: "2026-12-26 11:00+01", issue_time: "2026-12-25 10:00+01", model_version: "7", forecast_mwh: 303}
+      - input: source('gridcast', 'actuals')
+        rows:
+          - {region: zurich, target_time: "2026-12-26 10:00+01", demand_mwh: 300}
+          - {region: zurich, target_time: "2026-12-26 11:00+01", demand_mwh: 300}
+      - input: source('gridcast', 'regions')
+        rows:
+          - {region: zurich, timezone: Europe/Zurich}
+    expect:
+      rows:
+        - {region: zurich, day: 2026-12-26, shadow_version: "7", hours: 1, model_error: 10, shadow_error: 3}

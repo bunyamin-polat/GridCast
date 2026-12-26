@@ -1,0 +1,47 @@
+models:
+  - name: best_forecasts
+    description: What we said. One row per hour, chosen from all stored forecasts.
+    data_tests:
+      - one_row_per: {arguments: {columns: [region, target_time]}}
+    columns:
+      - name: forecast_mwh
+        data_tests: [not_null]
+      - name: source
+        data_tests:
+          - accepted_values: {arguments: {values: [model, fallback]}}
+
+  - name: daily_errors
+    description: >
+      How good the forecasts were. One row per local day with known demand. The dashboard, the
+      alerts and the early start of a new competition read it.
+    data_tests:
+      - one_row_per: {arguments: {columns: [region, day]}}
+    columns:
+      - name: hours
+        description: Hours with known demand. A full day has 23, 24 or 25.
+        data_tests:
+          - between: {arguments: {low: 1, high: 25}}
+      - name: average_demand
+        data_tests: [not_null]
+      - name: model_error
+        description: Average distance between forecast and real demand, in MWh.
+        data_tests: [not_null]
+      - name: used_fallback
+        description: At least one hour came from the simple rule.
+
+  - name: demand_delays
+    description: >
+      How late the demand data was when the forecast was made. One row per day and region.
+    data_tests:
+      - one_row_per: {arguments: {columns: [region, day]}}
+    columns:
+      - name: days_behind
+        description: 1 means that yesterday was complete.
+        data_tests:
+          - not_null
+          - between: {arguments: {low: 0, high: 60}}
+
+  - name: shadow_errors
+    description: The model in use and the model in the background, on the same hours.
+    data_tests:
+      - one_row_per: {arguments: {columns: [region, day, shadow_version]}}
