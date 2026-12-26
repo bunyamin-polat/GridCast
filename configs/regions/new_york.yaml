@@ -92,6 +92,8 @@ backtest:
   gap_hours: 48
 
 models:
+  # "zones" was better on 2025, but not on the first new days. See
+  # docs/adr/0014-forecast-every-zone.md.
   final: two_step
   # Found with "make tune" on the validation period.
   parameters:
@@ -108,6 +110,9 @@ models:
     # A linear model first, then XGBoost with the same settings as above. See
     # docs/adr/0012-linear-model-before-xgboost.md.
     two_step: *xgboost
+    # The same idea for each of the 11 zones, with 11 times the data, so it can have more and
+    # larger trees.
+    zones: {<<: *xgboost, n_estimators: 2000, max_depth: 7}
 
 evaluation:
   # Hours that start at 16:00 to 20:00, when demand is highest.

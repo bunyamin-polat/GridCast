@@ -17,6 +17,7 @@ from gridcast.inference.batch import DayForecast, forecast_day
 from gridcast.inference.fallback import naive_forecast
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.monitoring.performance import compare_forecasts
+from gridcast.training.backtest import select_inputs
 from gridcast.training.dataset import load_dataset
 
 logger = logging.getLogger(__name__)
@@ -64,13 +65,17 @@ def record_newest_demand(config: Config, demand: pd.DataFrame) -> None:
 
 
 def check_for_unseen_inputs(config: Config, day: date, features: pd.DataFrame) -> None:
-    """Warn when the model has to forecast something it has never seen, such as record heat."""
+    """Warn when the model has to forecast something it has never seen, such as record heat.
+
+    `features` can have more columns than the model in use needs. Those are not checked.
+    """
     try:
         training = load_dataset(config, config.split.train.start, config.split.test.end)
     except FileNotFoundError:
         logger.info("no training data on this computer, so unusual inputs are not checked")
         return
-    unseen = find_unseen_values(training, features)
+    model = load_champion(config).model
+    unseen = find_unseen_values(training, select_inputs(model, features))
     for row in unseen.itertuples():
         logger.warning(
             "%s is %.1f for %s, the model has only seen values up to %.1f (%d hours)",

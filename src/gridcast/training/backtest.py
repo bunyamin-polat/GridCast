@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from gridcast.core.calendar import hours_in_days
+from gridcast.core.features import is_zone_input
 
 TARGET = "demand_mwh"
 
@@ -45,18 +46,24 @@ def make_blocks(
     return blocks
 
 
-def feature_columns(dataset: pd.DataFrame) -> list[str]:
+def feature_columns(dataset: pd.DataFrame, with_zones: bool = False) -> list[str]:
     """Return the model inputs: everything but the time and the actual demand.
 
     The demand of a zone, such as demand_mwh_buffalo, is also something we want to forecast.
     """
-    return [column for column in dataset if column != "time" and not column.startswith(TARGET)]
+    names = [name for name in dataset if name != "time" and not name.startswith(TARGET)]
+    return [name for name in names if with_zones or not is_zone_input(name)]
 
 
 def fit(model: Model, dataset: pd.DataFrame) -> Model:
     """Train a model on the hours that have actual demand and a temperature forecast."""
     known = dataset[dataset[[TARGET, "temperature_c"]].notna().all(axis="columns")]
-    model.fit(known[feature_columns(dataset)], known[TARGET])
+    zones = getattr(model, "zones", None)
+    if zones is None:
+        model.fit(known[feature_columns(dataset)], known[TARGET])
+    else:
+        demand = known[[f"{TARGET}_{zone}" for zone in zones]]
+        model.fit(known[feature_columns(dataset, with_zones=True)], demand)
     return model
 
 

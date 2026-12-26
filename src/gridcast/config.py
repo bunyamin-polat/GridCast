@@ -215,6 +215,8 @@ class Config(_Settings):
         without = set(self.demand.zones) - set(self.weather.other_points)
         if len(without) > 1:
             raise ValueError(f"only one zone can use the main weather point, not {sorted(without)}")
+        if self.models.final == "zones" and not self.demand.zones:
+            raise ValueError("this region has no zones, so it needs another model")
         return self
 
     @model_validator(mode="after")

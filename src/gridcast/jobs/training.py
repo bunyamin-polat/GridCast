@@ -11,7 +11,7 @@ from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.gate import Check
 from gridcast.core.quality import fingerprint
-from gridcast.training.backtest import TARGET, Block, feature_columns, make_blocks, run_backtest
+from gridcast.training.backtest import TARGET, Block, make_blocks, run_backtest, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.dataset import load_dataset, load_tables
 from gridcast.training.evaluate import score_forecasts
@@ -102,7 +102,7 @@ def run_training(config: Config) -> None:
         },
         files=[report, *config.sources],
         model=model if passed else None,
-        example=result.test[feature_columns(result.test)].dropna().head(5),
+        example=select_inputs(model, result.test).dropna().head(5),
     )
     if not passed:
         logger.error("the model did not pass the quality gate")
