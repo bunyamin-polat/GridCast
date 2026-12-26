@@ -31,7 +31,7 @@ retraining:
   # A new model is compared with the one in use on this many of the newest days. The first week
   # only gives the new model fresh training data, the other weeks are scored.
   window_days: 28
-  # Warn when the recent error is this much higher than in the test of the model in use.
+  # Warn when the recent error is this much higher than normal for the model in use.
   alert_ratio: 1.3
   # After a lost competition, bad days only start the next one after this many days. With a new
   # try every day, a model could pass by luck.

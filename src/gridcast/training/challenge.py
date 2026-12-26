@@ -7,7 +7,8 @@ import pandas as pd
 
 from gridcast.config import Config
 from gridcast.core.gate import Check, check_against_champion, check_against_naive
-from gridcast.training.backtest import Model, fit, make_blocks, predict, run_backtest
+from gridcast.core.metrics import Difference, compare_errors
+from gridcast.training.backtest import TARGET, Model, fit, make_blocks, predict, run_backtest
 from gridcast.training.evaluate import score_forecasts
 from gridcast.training.models import make_model, model_from_config
 
@@ -16,6 +17,7 @@ from gridcast.training.models import make_model, model_from_config
 class Challenge:
     scores: pd.DataFrame
     checks: list[Check]
+    difference: Difference  # above zero, the new model is worse
 
 
 def compare_with_champion(
@@ -74,4 +76,8 @@ def _judge(
         *check_against_naive(scores, "challenger", config.gate.min_improvement),
         check_against_champion(scores, "challenger", "champion"),
     ]
-    return Challenge(scores, checks)
+    champion_error, challenger_error = (
+        (forecasts[name] - scored[TARGET]).abs() for name in ("champion", "challenger")
+    )
+    day = scored["time"].dt.tz_convert(config.timezone).dt.date
+    return Challenge(scores, checks, compare_errors(champion_error, challenger_error, day))

@@ -107,6 +107,12 @@ def test_expected_error_uses_the_same_month_or_the_months_around_it() -> None:
     assert expected_errors(time, reference) == [1_100, 500, 700]
 
 
+def test_errors_of_the_validation_period_come_before_those_of_an_old_test() -> None:
+    reference = {"test_mae_all": 700, "validation_mae_all": 500, "validation_mae_month_08": 800}
+
+    assert expected_errors(pd.DatetimeIndex(["2026-08-01", "2026-05-01"]), reference) == [800, 500]
+
+
 def test_new_setup_competes_with_an_older_model_that_knows_fewer_features(config: Config) -> None:
     dataset = make_dataset(higher_since_june=0)
     old = dataset.drop(columns="temperature_c").assign(temperature_c=0.0)  # knew no temperature

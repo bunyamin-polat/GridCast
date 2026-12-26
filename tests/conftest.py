@@ -13,6 +13,7 @@ from gridcast.adapters.registry import CHALLENGER, Registry
 from gridcast.config import Config, Period, Split, load_config
 from gridcast.core.calendar import hours_in_days
 from gridcast.jobs import forecasting, retraining, sources
+from gridcast.jobs.data import run_data
 from gridcast.training.backtest import TARGET, fit, select_inputs
 from gridcast.training.dataset import load_dataset
 from gridcast.training.models import model_from_config
@@ -81,13 +82,6 @@ class World:
             table[f"radiation_wm2_{point}"] = 100.0
         return table
 
-    def save_tables(self) -> None:
-        """What `make data` does."""
-        self.config.interim.mkdir(parents=True)
-        hours = hours_in_days(FIRST_DAY, SAVED_UNTIL, self.config.timezone)
-        self.demand(FIRST_DAY, SAVED_UNTIL).to_parquet(self.config.interim / "demand.parquet")
-        self.weather(hours).to_parquet(self.config.interim / "weather.parquet")
-
     def train_champion(self) -> str:
         """Train a model on the saved tables and put it in use."""
         dataset = load_dataset(self.config, self.config.split.train.start, SAVED_UNTIL)
@@ -116,10 +110,18 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
 
     def make(region: str, day: date) -> World:
         base = load_config(region, CONFIGS)
+        saved = Period(start=FIRST_DAY, end=SAVED_UNTIL)
         folders = {name: tmp_path / name for name in ("raw", "interim", "reports", "models")}
         config = base.model_copy(
             update={
                 "split": SPLIT,
+                "backtest": base.backtest.model_copy(
+                    update={"block_starts": (SPLIT.validation.start,)}
+                ),
+                "demand": base.demand.model_copy(update={"period": saved}),
+                "weather": base.weather.model_copy(
+                    update={"period": saved, "complete_from": FIRST_DAY}
+                ),
                 "paths": base.paths.model_copy(update=folders),
                 "models": base.models.model_copy(
                     update={
@@ -133,7 +135,6 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
             }
         )
         world = World(config, datetime.combine(day, time(12), tzinfo=config.timezone))
-        world.save_tables()
 
         monkeypatch.setattr(
             sources,
@@ -150,6 +151,7 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
         )
         for module in (forecasting, retraining):
             monkeypatch.setattr(module, "today", lambda _: world.now.date())
+        run_data(config)
         return world
 
     return make

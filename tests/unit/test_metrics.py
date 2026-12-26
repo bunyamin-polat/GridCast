@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from gridcast.core.metrics import find_slices, score
+from gridcast.core.metrics import compare_errors, find_slices, score
 
 DAY = pd.Series(["mon", "mon", "tue", "tue"])
 
@@ -52,3 +52,17 @@ def test_slices_mark_the_right_hours() -> None:
     # Whole days are marked, and there is always at least one.
     assert slices["hottest days"].tolist() == [True, True, False, False]
     assert slices["coldest days"].tolist() == [False, False, True, True]
+
+
+def test_a_small_difference_on_few_days_is_a_tie() -> None:
+    day = pd.Series(np.repeat(range(20), 24))
+    random = np.random.default_rng(1)
+    first = pd.Series(100.0, index=day.index)
+    by_day = pd.Series(np.repeat(random.normal(0, 40, 20), 24))
+
+    small, large = (compare_errors(first, first + by_day + change, day) for change in (5, 100))
+
+    assert small.is_tie
+    assert not large.is_tie
+    assert small.low < small.mean < small.high
+    assert large.mean - small.mean == pytest.approx(95)

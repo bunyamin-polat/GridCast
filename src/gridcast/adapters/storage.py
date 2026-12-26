@@ -6,6 +6,12 @@ from datetime import datetime
 from pathlib import Path
 
 
+def newest_versions(folder: Path) -> list[str]:
+    """Return the newest file in each folder below this one. These are the files we work with."""
+    newest = {path.parent: path for path in sorted(folder.rglob("*Z_*")) if path.suffix != ".tmp"}
+    return sorted(str(path) for path in newest.values())
+
+
 def save_version(content: bytes, folder: Path, suffix: str, now: datetime) -> Path:
     """Save the content as a new version, unless the newest version is already the same.
 

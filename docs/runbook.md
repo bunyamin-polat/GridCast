@@ -10,7 +10,7 @@ Start with the dashboard: http://localhost:3000/d/gridcast. The box "Problems" o
 | **Demand data is late** | The newest demand is 3 days later than normal | Nothing is broken on our side. Forecasts go on, but get worse. Check the website of the source |
 | **A job failed** | A job stopped with an error, after Prefect tried again | Read the reason under "Problems", then run the same job by hand |
 | **The API does not answer** | No answer for 10 minutes | Normal after `make stop`. Otherwise run `make start` |
-| **A new model waits for your decision** | A new model was at least as good as the one in use | Look at the results in MLflow, then run `make promote REGION=...` or do nothing |
+| **A new model waits for your decision** | A new model was at least as good as the one in use | Look at the results in MLflow. `recent_difference` shows how much better it is: when the range from `low` to `high` includes zero, it is a tie. Then run `make promote REGION=...` or do nothing |
 
 You get one reminder per day while a problem lasts, and a message when it is solved.
 

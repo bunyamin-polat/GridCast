@@ -225,7 +225,7 @@ def read_forecasts_to_compare(config: Config) -> pd.DataFrame:
 
 
 def expected_errors_by_version(forecasts: pd.DataFrame, config: Config) -> pd.Series:
-    """Return for each hour the error that the model behind its forecast had in its test."""
+    """Return for each hour the error that is normal for the model behind its forecast."""
     registry = Registry(config.registry)
     parts = []
     for version, rows in forecasts.groupby("model_version"):
@@ -256,12 +256,14 @@ def first_fair_day(champion: RegisteredModel, safe_lag_hours: int) -> date:
 
 
 def expected_errors(local_time: pd.DatetimeIndex, reference: Mapping[str, float]) -> list[float]:
-    """Return for each hour the error the model had in its test in the same month.
+    """Return for each hour the error that is normal for this model in the same month.
 
-    A month that was not in the test gets the average of the months around it.
+    It comes from the validation period, or from the test for a model that had its own. A month
+    that is not in there gets the average of the months around it.
     """
-    overall = reference["test_mae_all"]
-    known = {month: reference.get(f"test_mae_month_{month:02d}") for month in range(1, 13)}
+    period = "validation" if "validation_mae_all" in reference else "test"
+    overall = reference[f"{period}_mae_all"]
+    known = {month: reference.get(f"{period}_mae_month_{month:02d}") for month in range(1, 13)}
 
     def expected(month: int) -> float:
         if known[month] is not None:

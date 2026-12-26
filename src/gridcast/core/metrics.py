@@ -37,6 +37,35 @@ def score(actual: pd.Series, predicted: pd.Series, day: pd.Series) -> Scores:
     )
 
 
+@dataclass(frozen=True)
+class Difference:
+    """How much larger the error of the second forecast is, with the range that luck allows."""
+
+    mean: float
+    low: float
+    high: float
+
+    @property
+    def is_tie(self) -> bool:
+        return self.low <= 0 <= self.high
+
+
+def compare_errors(
+    first: pd.Series, second: pd.Series, day: pd.Series, draws: int = 5_000
+) -> Difference:
+    """Compare two errors on the same hours. The range holds 95% of the results that other days
+    like these would give.
+
+    We draw whole days again and again, because the hours of one day are not independent. Days
+    next to each other are alike as well, so the real range is a little wider.
+    """
+    by_day = (second - first).dropna().groupby(day).agg(["sum", "size"]).to_numpy(dtype=float)
+    chosen = np.random.default_rng(0).integers(len(by_day), size=(draws, len(by_day)))
+    totals = by_day[chosen].sum(axis=1)
+    low, high = np.quantile(totals[:, 0] / totals[:, 1], [0.025, 0.975])
+    return Difference(by_day[:, 0].sum() / by_day[:, 1].sum(), float(low), float(high))
+
+
 def find_slices(
     features: pd.DataFrame, day: pd.Series, peak_hours: tuple[int, ...], extreme_share: float
 ) -> dict[str, pd.Series]:

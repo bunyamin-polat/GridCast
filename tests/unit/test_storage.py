@@ -2,7 +2,7 @@ import gzip
 from datetime import UTC, datetime
 from pathlib import Path
 
-from gridcast.adapters.storage import save_version
+from gridcast.adapters.storage import newest_versions, save_version
 
 MORNING = datetime(2026, 12, 25, 10, tzinfo=UTC)
 EVENING = datetime(2026, 12, 25, 20, tzinfo=UTC)
@@ -32,3 +32,15 @@ def test_compressed_version_is_recognised_by_its_content(tmp_path: Path) -> None
     assert second == first
     assert gzip.decompress(first.read_bytes()) == b"same" * 1000
     assert first.stat().st_size < 1000
+
+
+def test_newest_version_of_each_folder(tmp_path: Path) -> None:
+    for month in ("2026-11", "2026-12"):
+        save_version(b"old", tmp_path / month, ".csv", MORNING)
+        save_version(b"new", tmp_path / month, ".csv", EVENING)
+
+    names = newest_versions(tmp_path)
+
+    assert [Path(name).parent.name for name in names] == ["2026-11", "2026-12"]
+    assert all("20261225T200000Z" in name for name in names)
+    assert newest_versions(tmp_path / "nothing-here") == []

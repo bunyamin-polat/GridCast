@@ -32,7 +32,11 @@ def test_a_new_model_wins_after_demand_has_changed_and_the_next_one_can_compete(
     late = world.config.features.safe_lag_hours // 24 - 1
     trained_until = world.now.date() - timedelta(days=late)
     assert champion.tags["trained_until"] == trained_until.isoformat()
-    assert world.registry.metrics(champion.version)["test_mae_all"] == 100
+    # Its own normal error, not the one of the first model.
+    metrics = world.registry.metrics(champion.version)
+    assert "test_mae_all" not in metrics
+    assert metrics["validation_mae_all"] == pytest.approx(metrics["validation_mae_month_07"])
+    assert metrics["recent_difference_high"] < 0  # better, and not only by luck
 
     # Weeks later. The tables from `make data` are now much older than the model in use.
     world.now = datetime.combine(date(2027, 1, 15), time(12), tzinfo=world.config.timezone)

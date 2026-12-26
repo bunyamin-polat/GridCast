@@ -11,16 +11,12 @@ from gridcast.adapters.source import code_version
 from gridcast.config import Config
 from gridcast.core.gate import Check
 from gridcast.core.quality import fingerprint
+from gridcast.jobs.data import list_raw_files
 from gridcast.training.backtest import TARGET, Block, make_blocks, run_backtest, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.dataset import load_dataset, load_tables
 from gridcast.training.evaluate import score_forecasts
-from gridcast.training.final import (
-    FinalResult,
-    compare_with_operator,
-    train_and_test,
-    train_for_use,
-)
+from gridcast.training.final import compare_with_operator, train_and_test, train_for_use
 from gridcast.training.models import model_from_config
 
 logger = logging.getLogger(__name__)
@@ -83,7 +79,7 @@ def run_training(config: Config) -> None:
         parameters={"model": config.models.final, **config.models.parameters[config.models.final]},
         metrics={
             **name_metrics(result.scores, config.models.final, "test"),
-            **monthly_errors(result, config),
+            **monthly_errors(result.test, result.forecasts[config.models.final], "test", config),
         },
         tags={
             "region": config.region.key,
@@ -92,7 +88,7 @@ def run_training(config: Config) -> None:
             "trained_until": config.split.test.end.isoformat(),
             "gate": "passed" if passed else "failed",
         },
-        files=[report, *config.sources],
+        files=[report, *config.sources, list_raw_files(config)],
         model=model if passed else None,
         example=select_inputs(model, result.test).dropna().head(5),
     )
@@ -119,12 +115,28 @@ def name_metrics(scores: pd.DataFrame, model: str, period: str) -> dict[str, flo
     }
 
 
-def monthly_errors(result: FinalResult, config: Config) -> dict[str, float]:
-    """Return the MAE of each month in the test, because errors differ between seasons."""
-    month = result.test["time"].dt.tz_convert(config.timezone).dt.month
-    error = (result.forecasts[config.models.final] - result.test[TARGET]).abs()
-    monthly = error.groupby(month).mean()
-    return {f"test_mae_month_{key:02d}": float(mae) for key, mae in monthly.items()}
+def monthly_errors(
+    dataset: pd.DataFrame, forecast: pd.Series, period: str, config: Config
+) -> dict[str, float]:
+    """Return the MAE of each month, because errors differ between seasons."""
+    hours = dataset.loc[forecast.index]
+    month = hours["time"].dt.tz_convert(config.timezone).dt.month
+    monthly = (forecast - hours[TARGET]).abs().groupby(month).mean()
+    return {f"{period}_mae_month_{key:02d}": float(mae) for key, mae in monthly.items()}
+
+
+def validation_errors(config: Config) -> dict[str, float]:
+    """Return the errors of the setup in use on the validation period.
+
+    They tell how large the error normally is, for a model that never had a test of its own.
+    """
+    dataset, blocks = load_validation(config)
+    forecast = run_backtest(lambda: model_from_config(config), dataset, blocks)
+    error = float((forecast - dataset.loc[forecast.index, TARGET]).abs().mean())
+    return {
+        "validation_mae_all": error,
+        **monthly_errors(dataset, forecast, "validation", config),
+    }
 
 
 def run_promotion(config: Config) -> None:

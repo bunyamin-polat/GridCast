@@ -10,7 +10,9 @@ from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.registry import CHALLENGER, SHADOW, RegisteredModel, Registry
 from gridcast.adapters.source import code_version
 from gridcast.config import Config
+from gridcast.core.metrics import Difference
 from gridcast.core.quality import fingerprint
+from gridcast.jobs.data import list_raw_files
 from gridcast.jobs.forecasting import (
     expected_errors,
     first_fair_day,
@@ -18,7 +20,7 @@ from gridcast.jobs.forecasting import (
     today,
 )
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
-from gridcast.jobs.training import format_scores, name_metrics, report_checks
+from gridcast.jobs.training import format_scores, name_metrics, report_checks, validation_errors
 from gridcast.training.backtest import TARGET, Model, fit, predict, select_inputs
 from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
@@ -59,6 +61,7 @@ def run_retraining(config: Config) -> None:
 
     challenge = compare_with_champion(dataset, champion.model, last, config)
     logger.info("results on the newest weeks\n%s", format_scores(challenge.scores))
+    report_difference(challenge.difference)
     model = None
     if report_checks(challenge.checks):
         model = fit(model_from_config(config), dataset)
@@ -87,6 +90,7 @@ def run_setup_challenge(config: Config) -> None:
     dataset = make_dataset(config, demand, weather, config.split.train.start, last)
     model, challenge = compare_setups(dataset, champion.model, trained_until, first, config)
     logger.info("results from %s to %s\n%s", first, last, format_scores(challenge.scores))
+    report_difference(challenge.difference)
     if not report_checks([*challenge.checks, *check_weather_response(model, config)]):
         model = None
     data = fingerprint(demand, weather)
@@ -118,7 +122,7 @@ def run_shadow_training(config: Config) -> None:
             "trained_until": trained_until.isoformat(),
             "gate": "not needed, runs in the background",
         },
-        files=[*config.sources],
+        files=[*config.sources, list_raw_files(config)],
         model=model,
         example=select_inputs(model, dataset).dropna().head(5),
         alias=SHADOW,
@@ -149,8 +153,10 @@ def record_competition(
         parameters={"model": name, **config.models.parameters[name]},
         metrics={
             **name_metrics(challenge.scores, "challenger", "recent"),
-            # The 2026 test was used once, so the first test result stays the reference.
-            **keep_test_errors(registry.metrics(champion.version)),
+            "recent_difference": challenge.difference.mean,
+            "recent_difference_low": challenge.difference.low,
+            "recent_difference_high": challenge.difference.high,
+            **({} if model is None else validation_errors(config)),
         },
         tags={
             "region": config.region.key,
@@ -161,7 +167,7 @@ def record_competition(
             "competition": kind,
             "competed_on": today(config).isoformat(),
         },
-        files=[report, *config.sources],
+        files=[report, *config.sources, list_raw_files(config)],
         model=model,
         example=None if model is None else select_inputs(model, dataset).dropna().head(5),
     )
@@ -173,6 +179,18 @@ def record_competition(
             " then use `make promote` to put it in use",
             version,
         )
+
+
+def report_difference(difference: Difference) -> None:
+    """Say whether the difference between both models is more than luck. The gate ignores this."""
+    logger.info(
+        "difference to the model in use: %+.1f MWh. On other days like these, it could be %+.1f to"
+        " %+.1f%s",
+        difference.mean,
+        difference.low,
+        difference.high,
+        ": a tie, only more days can tell them apart" if difference.is_tie else "",
+    )
 
 
 def needs_new_model(config: Config) -> bool:
@@ -255,12 +273,6 @@ def report_recent_error(
     naive = (predict(SeasonalNaive(), recent) - recent[TARGET]).abs().mean()
     local = pd.DatetimeIndex(recent["time"]).tz_convert(config.timezone)
     expected = sum(expected_errors(local, reference)) / len(local)
-    logger.info(
-        "since %s: MAE %.1f, naive %.1f, expected from the test %.1f", start, error, naive, expected
-    )
+    logger.info("since %s: MAE %.1f, naive %.1f, expected %.1f", start, error, naive, expected)
     if error > config.retraining.alert_ratio * expected or error > naive:
         logger.warning("the model in use is doing worse than expected")
-
-
-def keep_test_errors(metrics: Mapping[str, float]) -> dict[str, float]:
-    return {name: value for name, value in metrics.items() if name.startswith("test_mae")}
