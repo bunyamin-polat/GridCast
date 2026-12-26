@@ -10,7 +10,7 @@ Every morning at 10:00, a grid planner needs to know how much power the next day
 
 | Source | Used for |
 |---|---|
-| [EIA-930](https://www.eia.gov/electricity/gridmonitor/) | Hourly electricity demand of New York |
+| [NYISO](https://www.nyiso.com/load-data), the operator of New York's grid | Hourly electricity demand of the state and its 11 zones |
 | [ewz / Stadt Zürich](https://data.stadt-zuerich.ch/dataset/ewz_stromabgabe_netzebenen_stadt_zuerich) (CC0) | Electricity use of the city of Zurich |
 | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) | Weather forecasts as they were made at the time |
 
@@ -31,7 +31,7 @@ You need [uv](https://docs.astral.sh/uv/), `make` and Docker. Node 22 is only ne
 
 ```bash
 make setup   # install Python packages and git hooks
-make data    # download demand and weather data and check them (about 530 MB)
+make data    # download demand and weather data and check them (about 30 MB)
 make backtest # compare the models on 2025
 make tune    # search for better model settings (about 3 minutes)
 make up      # start Postgres, MLflow (localhost:5001), Prefect (localhost:4200) and Grafana (localhost:3000)
@@ -83,7 +83,7 @@ Average error (MAE) in MWh. Average demand is about 17,000 MWh per hour.
 
 This is the final test on January-November 2026. The model was chosen on 2025 data, before the test period was used.
 
-The grid operator's own forecast is better: its error is 460 MWh. It is published later, so it can use newer information.
+The grid operator's own forecast is better: its error is 460 MWh. It is published between 07:00 and 08:30 on the day before, so it does not know more than we do at 10:00. We only use it to compare.
 
 See [`notebooks/02_results.ipynb`](notebooks/02_results.ipynb) for the errors by month and for what the model looks at.
 
@@ -151,7 +151,6 @@ New York time. The computer must be on, with `make start` running (or `make up` 
 | Time | Job |
 |---|---|
 | 10:00 | Forecast tomorrow |
-| 10:50 | Forecast again, in case yesterday's demand arrived after 10:00 |
 | 11:30 | Compare stored forecasts with actual demand |
 | 12:00 on the 1st of the month | Check whether a new model is better |
 
