@@ -35,8 +35,8 @@ def _tables_and_views(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None
     run_sql(f"CREATE SCHEMA {SCHEMA}")
     os.environ["PGOPTIONS"] = f"-c search_path={SCHEMA}"
     try:
-        with open_store("new_york", "localhost", 5434, "gridcast"):
-            pass
+        with open_store("new_york", "localhost", 5434, "gridcast") as store:
+            store.create_tables()
         folder = tmp_path_factory.mktemp("dbt")
         command = ["dbt", "run", "--quiet", "--project-dir", "dbt", "--profiles-dir", "dbt"]
         command += ["--target-path", str(folder), "--log-path", str(folder)]

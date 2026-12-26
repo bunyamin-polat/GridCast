@@ -122,7 +122,7 @@ def create_app(
 
     @app.exception_handler(psycopg.errors.UndefinedTable)
     def nothing_stored_yet(_: Request, __: Exception) -> JSONResponse:
-        # The first forecast creates the tables. Before that, the database is empty.
+        # A new database is empty until `make up` has created the tables and views.
         return JSONResponse({"detail": "no forecast has been stored yet"}, status_code=404)
 
     def find_region(key: str) -> RegionService:

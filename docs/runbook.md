@@ -24,7 +24,7 @@ Forecasts, models and raw data only exist on this computer. The sources change o
 2. Run `make backup` once a week, and always before a big change. It takes a few seconds, and nothing has to stop. Raw files are only copied once.
 3. Run `make check-backup` from time to time. It restores the newest backup into temporary containers, counts the rows and loads the models in use.
 
-**On a new computer:** clone the repository, copy your `.env`, run `make up` and then `make restore`. After that, `make start` runs everything as before. On a computer that already has forecasts, `make restore` stops, unless you add `REPLACE=yes`.
+**On a new computer:** clone the repository, copy your `.env`, run `make up` and then `make restore`. Then run `make data` for both regions, because an older backup may not have every table that a newer version needs. After that, `make start` runs everything as before. On a computer that already has forecasts, `make restore` stops, unless you add `REPLACE=yes`.
 
 A backup does not contain `.env`. Keep your passwords in a password manager.
 

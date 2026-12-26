@@ -34,9 +34,9 @@ if [ -f "$folder/interim.tar.gz" ] && [ ! -e data/interim/new_york/demand.parque
 fi
 if [ -d "$BACKUP_DIR/raw" ]; then rsync -a --ignore-existing "$BACKUP_DIR/raw/" data/raw/; fi
 
+compose exec -T postgres sh < deploy/compose/postgres/create-reader.sh
+# The backup can be older than the code, and its tables and views too. So this comes first.
+make views
 # shellcheck disable=SC2086
 [ -z "$running" ] || compose --profile app up --detach --wait $running
-compose exec -T postgres sh < deploy/compose/postgres/create-reader.sh
-# The backup can be older than the code, and its views too.
-make views
 echo "restored $folder"

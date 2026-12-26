@@ -14,7 +14,6 @@ type Hour = {
 export type Forecast = {
   date: string
   source: 'model' | 'fallback'
-  model_version: string
   /** Empty when it is not known. */
   model_trained_at: string | null
   issued_at: string

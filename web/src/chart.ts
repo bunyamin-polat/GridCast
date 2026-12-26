@@ -3,7 +3,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react'
 export type Point = [x: number, y: number]
 
 /** The width of an element, so a chart can be drawn at its real size and text keeps its shape. */
-export function useWidth(): [RefObject<HTMLDivElement | null>, number] {
+function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   const element = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(960)
   useEffect(() => {

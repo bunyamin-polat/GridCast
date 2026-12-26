@@ -99,9 +99,6 @@ CREATE TABLE IF NOT EXISTS shadow_forecasts (
 # The view best_forecasts uses the same rule: dbt/macros/made_in_time.sql.
 IN_TIME = "saved_at < issue_time + interval '14 hours'"
 
-# Two jobs can start at the same moment. The lock makes one wait until the other is done.
-LOCK = "SELECT pg_advisory_xact_lock(hashtext('gridcast tables'))"
-
 # Running the same forecast again replaces the rows instead of adding new ones.
 SAVE = """
 INSERT INTO forecasts
@@ -140,9 +137,8 @@ VALUES (%s, %s, %s, %s)
 ON CONFLICT (region, target_time, issue_time) DO UPDATE SET features = EXCLUDED.features
 """
 
-# The range is read as JSON, because the first job of a new version adds its columns. Until then,
-# the API already runs, and the range is simply empty. The view stays as it is, so an older
-# version of the jobs can still replace it with its own.
+# The range is read as JSON, so the API also works with tables from before it, where it is simply
+# empty. `make canary` can start a new API before `make up` has updated the tables.
 READ = """
 SELECT target_time AS time, best.forecast_mwh, source, model_version, issue_time,
        (features ->> 'temperature_c')::float AS temperature_c,
@@ -257,8 +253,7 @@ class ForecastStore:
 
     def create_tables(self) -> None:
         """Create or update the tables. Safe to run again. The views come from dbt."""
-        for statement in (LOCK, CREATE_TABLES):
-            self._connection.execute(statement)
+        self._connection.execute(CREATE_TABLES)
 
     def save(
         self,
@@ -406,11 +401,9 @@ class ForecastStore:
 
 @contextmanager
 def open_store(region: str, host: str, port: int, name: str) -> Iterator[ForecastStore]:
-    """Open the store of one region for one job.
+    """Open the store of one region for one job. `make up` has created the tables before.
 
     Everything in the block is saved together or not at all.
     """
     with psycopg.connect(**connection_settings(host, port, name)) as connection:
-        store = ForecastStore(connection, region)
-        store.create_tables()
-        yield store
+        yield ForecastStore(connection, region)
