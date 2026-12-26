@@ -30,8 +30,10 @@ logger = logging.getLogger("drill")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
-def kubectl(*arguments: str) -> str:
-    done = subprocess.run([*KUBECTL, *arguments], check=True, capture_output=True, text=True)
+def kubectl(*arguments: str, text: str | None = None) -> str:
+    done = subprocess.run(
+        [*KUBECTL, *arguments], check=True, capture_output=True, text=True, input=text
+    )
     return done.stdout.strip()
 
 

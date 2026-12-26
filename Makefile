@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration cluster cluster-deploy cluster-drill cluster-load cluster-down
+.PHONY: help setup lint format test check data backtest tune train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test web web-dev check-web telegram drill drill-end test-integration cluster cluster-image cluster-deploy canary cluster-drill cluster-load cluster-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -129,16 +129,22 @@ cluster: image up  ## Run the API in a small Kubernetes cluster on http://localh
 
 # The tag comes from the content of the image. With the same tag for every version, Kubernetes
 # would not see a change and could not go back.
-cluster-deploy: TAG = $(shell docker image inspect --format '{{.Id}}' gridcast:local | cut -c8-19)
-cluster-deploy: .env  ## Put the newest image into the cluster, without a break
+TAG = $(shell docker image inspect --format '{{.Id}}' gridcast:local | cut -c8-19)
+
+cluster-image:
 	docker tag gridcast:local gridcast:$(TAG)
 	kind load docker-image gridcast:$(TAG) --name gridcast
+
+cluster-deploy: .env cluster-image  ## Put the newest image into the cluster, without a break
 	@# Only the two values the API needs. They are not shown.
 	@set -a; . ./.env; set +a; $(KUBECTL) create secret generic postgres --dry-run=client --output yaml \
 		--from-literal=POSTGRES_USER="$$POSTGRES_USER" --from-literal=POSTGRES_PASSWORD="$$POSTGRES_PASSWORD" \
 		| $(KUBECTL) apply -f -
 	$(KUBECTL) kustomize deploy/kubernetes/api | sed 's|image: gridcast:local|image: gridcast:$(TAG)|' | $(KUBECTL) apply -f -
 	$(KUBECTL) rollout status deployment/api --timeout 180s
+
+canary: image cluster-image  ## Give a new version a part of the requests, and only keep it when it is good
+	uv run python deploy/kubernetes/canary.py gridcast:$(TAG)
 
 cluster-drill:  ## Delete a pod, change the version and break one, and count failed requests (about 2 minutes)
 	uv run python deploy/kubernetes/drill.py
