@@ -115,6 +115,19 @@ models:
     # larger trees.
     zones: {<<: *xgboost, n_estimators: 2000, max_depth: 7}
 
+# One trial takes about a minute, so `make search` runs several at the same time.
+search:
+  model: zones
+  trials: 11
+  space:
+    n_estimators: [1500, 2500, 3500]
+    learning_rate: [0.01, 0.02, 0.04]
+    max_depth: [6, 7, 8]
+    min_child_weight: [1, 5, 20]
+    subsample: [0.6, 0.8]
+    colsample_bytree: [0.4, 0.6, 0.8]
+    reg_lambda: [1, 10]
+
 evaluation:
   # Hours that start at 16:00 to 20:00, when demand is highest.
   peak_hours: [16, 17, 18, 19, 20]

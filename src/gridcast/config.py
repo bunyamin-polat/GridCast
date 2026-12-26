@@ -110,6 +110,14 @@ class Tuning(_Settings):
     space: dict[str, dict[str, list[float | int]]]
 
 
+class Search(_Settings):
+    """A longer search for the settings of one model, with several trials at the same time."""
+
+    model: str
+    trials: int = Field(ge=1)
+    space: dict[str, list[float | int]]
+
+
 class Evaluation(_Settings):
     peak_hours: tuple[int, ...]
     extreme_share: float = Field(gt=0, lt=0.5)
@@ -177,6 +185,7 @@ class Config(_Settings):
     backtest: Backtest
     models: Models
     tuning: Tuning
+    search: Search | None = None
     evaluation: Evaluation
     gate: Gate
     retraining: Retraining

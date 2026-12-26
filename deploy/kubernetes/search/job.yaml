@@ -1,0 +1,63 @@
+# Runs pipelines/search.py in the cluster. KubeRay starts the pods and removes them afterwards.
+#
+# This is a small search with the lighter model and one trial at a time, because Docker often has
+# only 8 GB of memory for everything. With more memory, choose `--model zones`, more trials and more
+# worker pods.
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: search
+spec:
+  entrypoint: /app/.venv/bin/python pipelines/search.py --model two_step --trials 2 --cores 2
+  shutdownAfterJobFinishes: true
+  # Stop when something hangs.
+  activeDeadlineSeconds: 2400
+  submitterPodTemplate:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: submitter
+          image: gridcast-search:local
+          imagePullPolicy: Never
+  rayClusterSpec:
+    rayVersion: "2.61.0"
+    headGroupSpec:
+      rayStartParams:
+        # The first pod only gives out the work.
+        num-cpus: "0"
+        object-store-memory: "200000000"
+      template:
+        spec:
+          containers:
+            - name: ray
+              image: gridcast-search:local
+              imagePullPolicy: Never
+              resources:
+                # Asking for less than the limit has a reason: when the computer runs out of
+                # memory, these pods stop first, and not the database.
+                requests: {cpu: 250m, memory: 400Mi}
+                limits: {cpu: "1", memory: 1700Mi}
+              volumeMounts: &mounts
+                - {name: tables, mountPath: /app/data/interim, readOnly: true}
+          volumes: &volumes
+            # The tables from `make data`, see ../cluster.yaml.
+            - name: tables
+              hostPath: {path: /gridcast/interim, type: Directory}
+    workerGroupSpecs:
+      - groupName: workers
+        replicas: 1
+        minReplicas: 1
+        maxReplicas: 1
+        rayStartParams:
+          object-store-memory: "200000000"
+        template:
+          spec:
+            containers:
+              - name: ray
+                image: gridcast-search:local
+                imagePullPolicy: Never
+                resources:
+                  requests: {cpu: "2", memory: 700Mi}
+                  limits: {cpu: "2", memory: 1300Mi}
+                volumeMounts: *mounts
+            volumes: *volumes
