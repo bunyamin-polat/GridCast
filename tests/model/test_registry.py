@@ -9,8 +9,18 @@ from gridcast.adapters.registry import CHALLENGER, CHAMPION, Registry, RegistryS
 from gridcast.training.models import make_model
 
 FEATURES = pd.DataFrame(
-    {"hour": np.arange(48) % 24, "day_of_week": 1, "month": 1, "demand_lag_168h": np.arange(48.0)}
+    {
+        "hour": np.arange(48) % 24,
+        "day_of_week": 1,
+        "month": 1,
+        "is_holiday": 0,
+        "temperature_c": np.arange(48.0) - 10,
+        "temperature_mean_24h": np.arange(48.0) - 10,
+        "demand_lag_168h": np.arange(48.0),
+        "demand_mean_168h": 20.0,
+    }
 )
+PARAMETERS = {"two_step": {"heating_below_c": 12, "cooling_above_c": 17}}
 TARGET = FEATURES["demand_lag_168h"] * 2
 
 
@@ -26,7 +36,9 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
 def record(registry: Registry, tmp_path: Path, name: str | None) -> str | None:
     report = tmp_path / "report.csv"
     report.write_text("mae\n1\n")
-    model = make_model(name, {}, seed=1).fit(FEATURES, TARGET) if name else None
+    model = (
+        make_model(name, PARAMETERS.get(name, {}), seed=1).fit(FEATURES, TARGET) if name else None
+    )
     return registry.record(
         parameters={"model": name},
         metrics={"test_mae_all": 1.0},
@@ -61,14 +73,15 @@ def test_promote_and_roll_back(registry: Registry, tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded.model.predict(FEATURES), expected)
 
 
+@pytest.mark.parametrize("name", ["xgboost", "two_step"])
 def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
-    registry: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    registry: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     folder = tmp_path / "models"
     with pytest.raises(MlflowException):
         registry.load_champion(folder)  # no champion and no copy yet
 
-    record(registry, tmp_path, "xgboost")
+    record(registry, tmp_path, name)
     registry.promote()
     champion = registry.load_champion(folder)
 
@@ -81,3 +94,5 @@ def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
 
     assert (saved.version, saved.tags) == (champion.version, champion.tags)
     np.testing.assert_array_equal(saved.model.predict(FEATURES), champion.model.predict(FEATURES))
+    # The API and the daily forecast choose the inputs with these names.
+    assert list(saved.model.feature_names_in_) == list(FEATURES)

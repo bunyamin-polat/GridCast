@@ -21,10 +21,11 @@ from gridcast.jobs.forecasting import (
 from gridcast.jobs.sources import load_recent_demand, load_recent_weather, open_client
 from gridcast.jobs.training import format_scores, name_metrics, report_checks
 from gridcast.training.backtest import TARGET, Model, feature_columns, fit, predict
+from gridcast.training.baseline import SeasonalNaive
 from gridcast.training.challenge import Challenge, compare_setups, compare_with_champion
 from gridcast.training.dataset import load_tables, make_dataset
 from gridcast.training.final import check_weather_response
-from gridcast.training.models import make_model
+from gridcast.training.models import model_from_config
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +62,7 @@ def run_retraining(config: Config) -> None:
         logger.info("decision: keep model version %s", champion.version)
         return
 
-    name = config.models.final
-    parameters = config.models.parameters[name]
-    model = fit(make_model(name, parameters, config.models.seed), dataset)
+    model = fit(model_from_config(config), dataset)
     if not report_checks(check_weather_response(model, config)):
         logger.info("decision: keep model version %s", champion.version)
         return
@@ -204,7 +203,7 @@ def report_recent_error(
     start = max(first, local_day.max() - timedelta(days=config.retraining.window_days - 1))
     recent = dataset[(local_day >= start) & dataset[TARGET].notna()]
     error = (predict(model, recent) - recent[TARGET]).abs().mean()
-    naive = (predict(make_model("naive", {}, 0), recent) - recent[TARGET]).abs().mean()
+    naive = (predict(SeasonalNaive(), recent) - recent[TARGET]).abs().mean()
     local = pd.DatetimeIndex(recent["time"]).tz_convert(config.timezone)
     expected = sum(expected_errors(local, reference)) / len(local)
     logger.info(

@@ -9,7 +9,7 @@ from gridcast.config import Config
 from gridcast.core.gate import Check, check_against_champion, check_against_naive
 from gridcast.training.backtest import Model, fit, make_blocks, predict, run_backtest
 from gridcast.training.evaluate import score_forecasts
-from gridcast.training.models import make_model
+from gridcast.training.models import make_model, model_from_config
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ def compare_with_champion(
     Before each week, the challenger is trained again on everything up to 48 hours before it. The
     champion stays as it is. This shows what we want to know: does training on newer data help?
     """
-    window, name = config.retraining.window_days, config.models.final
+    window = config.retraining.window_days
     first = last - timedelta(days=window - 1)
     # Nothing is scored in the first week. Without it, both models could have the same data.
     weeks = tuple(first + timedelta(days=days) for days in range(7, window, 7))
@@ -34,10 +34,8 @@ def compare_with_champion(
         config.split.train.start, weeks, last, config.backtest.gap_hours, config.timezone
     )
 
-    def new_model() -> Model:
-        return make_model(name, config.models.parameters[name], config.models.seed)
-
-    return _judge(dataset, champion, run_backtest(new_model, dataset, blocks), config)
+    challenger = run_backtest(lambda: model_from_config(config), dataset, blocks)
+    return _judge(dataset, champion, challenger, config)
 
 
 def compare_setups(
@@ -48,9 +46,8 @@ def compare_setups(
     Use this after changing the features or settings. Both models end at `trained_until`, so only
     the setup is different, not the age of the data. Days from `first` on are scored.
     """
-    name = config.models.final
     day = dataset["time"].dt.tz_convert(config.timezone).dt.date
-    model = make_model(name, config.models.parameters[name], config.models.seed)
+    model = model_from_config(config)
     fit(model, dataset[day <= trained_until])
     challenger = predict(model, dataset[day >= first])
     return model, _judge(dataset, champion, challenger, config)

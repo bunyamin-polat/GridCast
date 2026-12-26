@@ -85,7 +85,7 @@ models:
   parameters:
     ridge: {alpha: 100}
     random_forest: {n_estimators: 200, min_samples_leaf: 1, max_features: 0.6}
-    xgboost:
+    xgboost: &xgboost
       n_estimators: 800
       learning_rate: 0.02
       max_depth: 6
@@ -93,6 +93,9 @@ models:
       subsample: 0.8
       colsample_bytree: 0.8
       reg_lambda: 1
+    # A linear model first, then XGBoost with the same settings as above. See
+    # docs/adr/0012-linear-model-before-xgboost.md.
+    two_step: *xgboost
 
 evaluation:
   # Hours that start at 10:00 to 14:00, when use is highest.
