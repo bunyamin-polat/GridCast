@@ -1,3 +1,5 @@
+import datetime as dt
+import json
 from pathlib import Path
 
 import numpy as np
@@ -103,6 +105,14 @@ def test_champion_is_loaded_from_the_saved_copy_when_the_server_is_down(
     saved = offline.load_champion(folder)
 
     assert (saved.version, saved.tags) == (champion.version, champion.tags)
+    assert saved.trained_at == champion.trained_at
+    assert dt.timedelta(0) <= dt.datetime.now(dt.UTC) - champion.trained_at < dt.timedelta(hours=1)
+
+    # A copy that was saved before the time was part of it.
+    note = folder / "champion.json"
+    note.write_text(json.dumps({"version": saved.version, "tags": saved.tags}))
+    assert offline.load_champion(folder).trained_at is None
+
     np.testing.assert_array_equal(saved.model.predict(FEATURES), champion.model.predict(FEATURES))
     # The API and the daily forecast choose the inputs with these names.
     names = list(saved.model.feature_names_in_)

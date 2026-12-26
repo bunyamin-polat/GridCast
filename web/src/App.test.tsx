@@ -17,7 +17,11 @@ const hours = (base: number) =>
     high_mwh: base * 1.6,
   }))
 
-const MADE = { model_version: '1', issued_at: '2026-12-25T10:00:00+01:00' }
+const MADE = {
+  model_version: '1',
+  model_trained_at: '2026-12-24T17:29:00+01:00' as string | null,
+  issued_at: '2026-12-25T10:00:00+01:00',
+}
 
 const PERFORMANCE = {
   recent_average_mwh: 250,
@@ -84,12 +88,27 @@ test('says when most electricity is used, and starts with Zurich', async () => {
   )
   expect(screen.getByText('Tomorrow, Saturday 26 December')).toBeTruthy()
   expect(screen.getByText('300 MWh')).toBeTruthy()
-  expect(screen.getByText('Model 1, made 25 December at 10:00')).toBeTruthy()
+  expect(screen.getByText('Forecast made 25 December at 10:00')).toBeTruthy()
+  expect(screen.getByText('Model trained 24 December 2026')).toBeTruthy()
+  // The number of the model means nothing to a visitor.
+  expect(screen.queryByText(/Model 1/)).toBeNull()
   expect(screen.getByText(/^Temperature in Zurich, forecast about two days earlier/)).toBeTruthy()
   expect(screen.getByText(/The model is XGBoost\. The first version was tested once/)).toBeTruthy()
   expect(screen.getByText(/quiet: about 18% less/)).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'Lately, the forecast was off by 2.4% on average' })).toBeTruthy()
   expect(screen.getByText(/50% smaller than with a simple rule: take the value from the same hour two weeks ago/)).toBeTruthy()
+})
+
+test('leaves out the training date when it is not known', async () => {
+  const usual = answer
+  answer = (address, body) => {
+    const { body: found } = usual(address, body)
+    return { body: address.startsWith('/forecast') ? { ...(found as object), model_trained_at: null } : found }
+  }
+  render(<App />)
+
+  expect(await screen.findByText('Forecast made 25 December at 10:00')).toBeTruthy()
+  expect(screen.queryByText(/Model trained/)).toBeNull()
 })
 
 test('every hour can be read', async () => {

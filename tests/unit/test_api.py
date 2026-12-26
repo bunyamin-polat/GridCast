@@ -23,6 +23,7 @@ from gridcast.serving.recent_answers import RecentAnswers
 CONFIG = load_config("new_york", Path(__file__).parents[2] / "configs")
 DAY = dt.date(2025, 11, 2)  # the clocks go back: 25 hours
 HOURS = hours_in_days(DAY, DAY, CONFIG.timezone)
+TRAINED = dt.datetime(2025, 10, 31, 2, 30, tzinfo=dt.UTC)
 
 
 class FakeStore:
@@ -104,6 +105,7 @@ def make_client(
     store: FakeStore | Exception,
     model: Any = None,  # noqa: ANN401
     web_page: Path | None = None,
+    version: str = "3",
 ) -> TestClient:
     @contextmanager
     def open_store(region: str) -> Iterator[FakeStore]:
@@ -115,7 +117,7 @@ def make_client(
     def load() -> RegisteredModel:
         if model is None:
             raise ConnectionError("MLflow is down")
-        return RegisteredModel("3", {}, model)
+        return RegisteredModel(version, {}, model, TRAINED)
 
     service = RegionService(CONFIG, CurrentModel(load, refresh_seconds=60))
     regions = {"new_york": service, "elsewhere": service}
@@ -134,6 +136,35 @@ def test_forecast_has_every_hour_in_local_time() -> None:
     assert (answer["hours"][0]["low_mwh"], answer["hours"][1]["low_mwh"]) == (None, 14_000.0)
     assert answer["issued_at"] == "2025-11-01T10:00:00-04:00"
     assert (answer["source"], answer["model_version"]) == ("model", "3")
+
+
+def test_forecast_says_when_its_model_was_trained() -> None:
+    client = make_client(FakeStore(), CoolingModel())
+    params = {"date": "2025-11-02"}
+    client.get("/health")  # loads the model
+
+    # It was still the evening before in New York.
+    answer = client.get("/forecast", params=params).json()
+    assert answer["model_trained_at"] == "2025-10-30T22:30:00-04:00"
+
+
+def test_training_time_of_another_model_is_never_shown() -> None:
+    """After a new model was promoted, older days still have forecasts of the one before."""
+    client = make_client(FakeStore(), CoolingModel(), version="4")
+    client.get("/health")
+
+    answer = client.get("/forecast", params={"date": "2025-11-02"}).json()
+
+    assert (answer["model_version"], answer["model_trained_at"]) == ("3", None)
+
+
+def test_forecast_never_loads_a_model() -> None:
+    """Loading takes long when MLflow is down, and the forecast itself is in the database."""
+    client = make_client(FakeStore(), CoolingModel())
+
+    answer = client.get("/forecast", params={"date": "2025-11-02"})
+
+    assert (answer.status_code, answer.json()["model_trained_at"]) == (200, None)
 
 
 def test_one_fallback_hour_is_enough_to_say_so() -> None:

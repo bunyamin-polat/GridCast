@@ -129,6 +129,12 @@ def create_app(
             for row in rows
         ]
 
+    def trained_at(service: RegionService, version: str) -> dt.datetime | None:
+        model = service.model.loaded
+        if model is None or model.trained_at is None or model.version != version:
+            return None
+        return model.trained_at.astimezone(service.config.timezone)
+
     @app.get("/regions")
     def read_regions() -> list[RegionResponse]:
         """List the regions this API has forecasts for."""
@@ -147,7 +153,8 @@ def create_app(
         region: str = DEFAULT_REGION,
     ) -> Response:
         """Return the stored forecast for one day."""
-        config = find_region(region).config
+        service = find_region(region)
+        config = service.config
         day = date or dt.datetime.now(config.timezone).date() + dt.timedelta(days=1)
         answer = answers.get((region, day))
         if answer is not None:
@@ -163,6 +170,7 @@ def create_app(
             date=day,
             source="fallback" if fallback else "model",
             model_version=rows[-1]["model_version"],
+            model_trained_at=trained_at(service, rows[-1]["model_version"]),
             issued_at=rows[-1]["issue_time"].astimezone(config.timezone),
             hours=[
                 HourForecast(

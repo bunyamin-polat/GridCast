@@ -13,4 +13,6 @@ export const day = (date: string, options: Intl.DateTimeFormatOptions) =>
 
 export const longDay = (date: string) => day(date, { day: 'numeric', month: 'long' })
 
+export const fullDay = (date: string) => day(date, { day: 'numeric', month: 'long', year: 'numeric' })
+
 export const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
