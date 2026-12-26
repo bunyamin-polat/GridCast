@@ -17,6 +17,8 @@
 
 </div>
 
+<br>
+
 Every morning at 10:00, a grid planner needs to know how much power the next day will use. GridCast answers with one number per hour and a likely range.
 
 It is a complete machine learning system, not only a model. It collects the data, makes the forecast, checks it against reality, trains its own successor and sends a message when something is wrong.
@@ -75,7 +77,7 @@ The model for New York has two steps: a linear model learns how much demand rise
 
 ## Built with
 
-| | |
+| Part | Tools |
 |---|---|
 | **Model** | XGBoost · scikit-learn · pandas · Pandera · Ray |
 | **Models and jobs** | MLflow · Prefect · Postgres |
@@ -103,13 +105,13 @@ Add `REGION=zurich` to `data`, `train` and `promote` for the second region.
 
 ## Find your way
 
-| | |
+| Read this | To learn |
 |---|---|
-| [Guide](docs/guide.md) | All commands, the API, the dashboard, Kubernetes and AWS |
-| [Decisions](docs/adr/) | 22 short notes on why things are built this way, with the numbers behind them |
+| [Guide](docs/guide.md) | How to use it: all commands, the API, the dashboard, Kubernetes and AWS |
+| [Decisions](docs/adr/) | Why things are built this way: 22 short notes, with the numbers behind them |
 | [Runbook](docs/runbook.md) | What to do when an alert arrives, and backups |
-| [What drives demand?](notebooks/01_eda.ipynb) | A look at the data |
-| [What do the models look at?](notebooks/02_results.ipynb) | Errors by month, the hardest week, and the effect of the weather |
+| [What drives demand?](notebooks/01_eda.ipynb) | How the two regions differ, in charts |
+| [What do the models look at?](notebooks/02_results.ipynb) | The errors by month, the hardest week, and the effect of the weather |
 
 ```text
 src/gridcast/   core (pure logic) · adapters (outside services) · training · inference · serving · jobs
