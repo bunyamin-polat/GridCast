@@ -12,7 +12,7 @@ split:
   test: {start: 2026-01-01, end: 2026-11-30}
 
 demand:
-  # The grid operator. EIA publishes the same numbers a day later (source: eia, region: NYIS).
+  # The grid operator.
   source: nyiso
   # An hour is published less than one hour after it ends.
   published_after_hours: 2
@@ -96,7 +96,7 @@ models:
   # docs/adr/0014-forecast-every-zone.md.
   final: two_step
   shadow: zones
-  # Found with "make tune" on the validation period.
+  # Found with a search on the validation period.
   parameters:
     ridge: {alpha: 100}
     random_forest: {n_estimators: 200, min_samples_leaf: 1, max_features: 0.6}
@@ -115,18 +115,17 @@ models:
     # larger trees.
     zones: {<<: *xgboost, n_estimators: 2000, max_depth: 7}
 
-# One trial takes about a minute, so `make search` runs several at the same time.
 search:
-  model: zones
-  trials: 11
-  space:
-    n_estimators: [1500, 2500, 3500]
-    learning_rate: [0.01, 0.02, 0.04]
-    max_depth: [6, 7, 8]
-    min_child_weight: [1, 5, 20]
-    subsample: [0.6, 0.8]
-    colsample_bytree: [0.4, 0.6, 0.8]
-    reg_lambda: [1, 10]
+  zones:
+    trials: 11  # one trial takes about a minute
+    space:
+      n_estimators: [1500, 2500, 3500]
+      learning_rate: [0.01, 0.02, 0.04]
+      max_depth: [6, 7, 8]
+      min_child_weight: [1, 5, 20]
+      subsample: [0.6, 0.8]
+      colsample_bytree: [0.4, 0.6, 0.8]
+      reg_lambda: [1, 10]
 
 evaluation:
   # Hours that start at 16:00 to 20:00, when demand is highest.

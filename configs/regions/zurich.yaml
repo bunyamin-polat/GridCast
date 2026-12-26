@@ -81,7 +81,7 @@ backtest:
   gap_hours: 192
 
 models:
-  # Found with "make tune REGION=zurich" on the validation period.
+  # Found with a search on the validation period.
   parameters:
     ridge: {alpha: 100}
     random_forest: {n_estimators: 200, min_samples_leaf: 1, max_features: 0.6}

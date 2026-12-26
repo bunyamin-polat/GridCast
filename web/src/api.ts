@@ -2,7 +2,7 @@
 
 export type Region = { key: string; name: string; timezone: string }
 
-export type Hour = { time: string; forecast_mwh: number; temperature_c: number | null }
+type Hour = { time: string; forecast_mwh: number; temperature_c: number | null }
 
 export type Forecast = {
   date: string
@@ -35,7 +35,7 @@ export type Scenario = {
   hours: { time: string; forecast_mwh: number; scenario_mwh: number }[]
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   readonly status: number
 
   constructor(status: number) {

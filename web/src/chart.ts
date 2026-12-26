@@ -15,6 +15,36 @@ export function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [element, width]
 }
 
+/** Space at the left for the numbers of the scale, and a little at the right. */
+export const [LEFT, RIGHT] = [58, 8]
+
+type Size = { height: number; top: number; bottom: number }
+
+/** What all our charts share: one place per hour from left to right, and a scale around the values. */
+export function useChart(count: number, values: number[], { height, top, bottom }: Size) {
+  const [frame, width] = useWidth()
+  const ticks = axis(values)
+  const [low, high] = [ticks[0], ticks[ticks.length - 1]]
+  const step = (width - LEFT - RIGHT) / count
+  return {
+    frame,
+    width,
+    height,
+    ticks,
+    step,
+    /** On a small screen, there is only room for every sixth hour. */
+    narrow: width < 620,
+    floor: height - bottom,
+    x: (index: number) => LEFT + (index + 0.5) * step,
+    y: (value: number) => top + ((high - value) / (high - low)) * (height - top - bottom),
+  }
+}
+
+export type Chart = ReturnType<typeof useChart>
+
+/** Whether the time of this hour is written below the chart. */
+export const isLabelled = (time: string, chart: Chart) => Number(time.slice(11, 13)) % (chart.narrow ? 6 : 3) === 0
+
 /** Round axis values around the data, such as 200, 250 and 300. */
 export function axis(values: number[], steps = 4): number[] {
   const [low, high] = [Math.min(...values), Math.max(...values)]

@@ -1,6 +1,7 @@
 """Commands to run GridCast from the terminal."""
 
 import argparse
+from functools import partial
 
 from gridcast.config import list_regions, load_config
 from gridcast.jobs import data, forecasting, retraining, training
@@ -9,7 +10,7 @@ from gridcast.logs import configure_logging, run_job
 COMMANDS = {
     "data": data.run_data,
     "backtest": training.run_validation,
-    "tune": training.run_tuning,
+    "backtest-all": partial(training.run_validation, all_models=True),
     "train": training.run_training,
     "forecast": forecasting.run_forecast,
     "backfill": forecasting.run_backfill,
