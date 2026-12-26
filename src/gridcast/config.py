@@ -131,6 +131,7 @@ class Gate(_Settings):
 class Retraining(_Settings):
     window_days: int = Field(ge=14, multiple_of=7)
     alert_ratio: float = Field(gt=1)
+    wait_days: int = Field(ge=1)
 
 
 class Forecast(_Settings):

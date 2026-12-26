@@ -71,12 +71,12 @@ class Registry:
         tags: Mapping[str, str],
         files: list[Path],
         model: Any | None,  # noqa: ANN401
-        example: pd.DataFrame,
+        example: pd.DataFrame | None,
         alias: str = CHALLENGER,
     ) -> str | None:
         """Save one training run. With a model, also register it, normally as the new challenger.
 
-        Returns the version of the registered model.
+        `example` shows the inputs of the model. Returns the version of the registered model.
         """
         mlflow.set_experiment(self._experiment)
         with mlflow.start_run(tags=dict(tags)):
@@ -143,6 +143,19 @@ class Registry:
         """Return the results that were recorded when this version was trained."""
         run_id = self._client.get_model_version(self._name, version).run_id
         return dict(self._client.get_run(run_id).data.metrics)
+
+    def find_newest_run(self, tags: Mapping[str, str]) -> dict[str, str] | None:
+        """Return all tags of the newest run that has the given ones, or None."""
+        experiment = self._client.get_experiment_by_name(self._experiment)
+        if experiment is None:
+            return None
+        runs = self._client.search_runs(
+            [experiment.experiment_id],
+            filter_string=" and ".join(f"tags.{key} = '{value}'" for key, value in tags.items()),
+            order_by=["attributes.start_time DESC"],
+            max_results=1,
+        )
+        return dict(runs[0].data.tags) if runs else None
 
     def promote(self) -> tuple[str, str | None]:
         """Make the challenger the champion. Returns the new and the previous version."""
