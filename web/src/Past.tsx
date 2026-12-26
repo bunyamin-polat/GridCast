@@ -1,6 +1,7 @@
 import { type PointerEvent, useEffect, useState } from 'react'
 import { type KnownHour, readHistory } from './api'
-import { axis, curveWithGaps, type Point, useWidth } from './chart'
+import { curveWithGaps, LEFT, type Point, useChart } from './chart'
+import { Grid, HourLabels } from './ChartParts'
 import { average, clock, day, longDay, number, percent } from './format'
 
 type Length = 'week' | 'day'
@@ -131,16 +132,13 @@ const splitDays = (hours: KnownHour[]) =>
     hours: hours.filter((hour) => hour.time.startsWith(date)),
   }))
 
-const [TOP, BOTTOM, LEFT, RIGHT, HEIGHT] = [14, 56, 58, 8, 340]
+const SIZE = { height: 340, top: 14, bottom: 56 }
 
 function PastChart({ hours }: { hours: KnownHour[] }) {
-  const [frame, width] = useWidth()
   const [chosen, setChosen] = useState<number | null>(null)
-  const ticks = axis(hours.flatMap((hour) => [hour.forecast_mwh, hour.demand_mwh ?? hour.forecast_mwh]))
-  const [low, high] = [ticks[0], ticks[ticks.length - 1]]
-  const step = (width - LEFT - RIGHT) / hours.length
-  const x = (index: number) => LEFT + (index + 0.5) * step
-  const y = (value: number) => TOP + ((high - value) / (high - low)) * (HEIGHT - TOP - BOTTOM)
+  const values = hours.flatMap((hour) => [hour.forecast_mwh, hour.demand_mwh ?? hour.forecast_mwh])
+  const chart = useChart(hours.length, values, SIZE)
+  const { frame, width, height, step, floor, x, y } = chart
   const line = (read: (hour: KnownHour) => number | null) =>
     curveWithGaps(
       hours.map((hour, index): Point | null => {
@@ -150,7 +148,6 @@ function PastChart({ hours }: { hours: KnownHour[] }) {
     )
   const days = splitDays(hours)
   const oneDay = days.length === 1
-  const every = width < 620 ? 6 : 3
   const hour = chosen === null ? null : hours[chosen]
   const follow = (event: PointerEvent<HTMLDivElement>) => {
     const place = event.clientX - event.currentTarget.getBoundingClientRect().left
@@ -167,38 +164,24 @@ function PastChart({ hours }: { hours: KnownHour[] }) {
       <div
         className="chart"
         ref={frame}
-        style={{ height: HEIGHT }}
+        style={{ height }}
         onPointerMove={follow}
         onPointerDown={follow}
         onPointerLeave={() => setChosen(null)}
       >
-        <svg width={width} height={HEIGHT} role="img" aria-label="Forecast and real use for each hour">
-          {ticks.map((tick) => (
-            <g key={tick}>
-              <line className="grid" x1={LEFT} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} />
-              <text x={LEFT - 12} y={y(tick) + 5} textAnchor="end">
-                {number(tick)}
-              </text>
-            </g>
-          ))}
-          {oneDay &&
-            hours.map(({ time }, index) =>
-              Number(time.slice(11, 13)) % every === 0 ? (
-                <text key={time} x={x(index)} y={HEIGHT - 30} textAnchor="middle">
-                  {clock(time)}
-                </text>
-              ) : null,
-            )}
+        <svg width={width} height={height} role="img" aria-label="Forecast and real use for each hour">
+          <Grid chart={chart} />
+          {oneDay && <HourLabels chart={chart} times={hours.map((one) => one.time)} y={height - 30} />}
           {!oneDay &&
             days.map(({ date, first, hours: own }) => {
             const middle = LEFT + (first + own.length / 2) * step
             return (
               <g key={date}>
-                {first > 0 && <line className="grid" x1={LEFT + first * step} x2={LEFT + first * step} y1={TOP} y2={HEIGHT - 8} />}
-                <text className="day" x={middle} y={HEIGHT - 30} textAnchor="middle">
-                  {day(date, { weekday: 'short', ...(width < 620 ? {} : { day: 'numeric' }) })}
+                {first > 0 && <line className="grid" x1={LEFT + first * step} x2={LEFT + first * step} y1={SIZE.top} y2={height - 8} />}
+                <text className="day" x={middle} y={height - 30} textAnchor="middle">
+                  {day(date, { weekday: 'short', ...(chart.narrow ? {} : { day: 'numeric' }) })}
                 </text>
-                <text x={middle} y={HEIGHT - 10} textAnchor="middle">
+                <text x={middle} y={height - 10} textAnchor="middle">
                   {errorShare(own)}
                 </text>
               </g>
@@ -208,7 +191,7 @@ function PastChart({ hours }: { hours: KnownHour[] }) {
           <path className="ours" d={line((known) => known.forecast_mwh)} />
           {hour && chosen !== null && (
             <>
-              <line className="cursor" x1={x(chosen)} x2={x(chosen)} y1={TOP} y2={y(low)} />
+              <line className="cursor" x1={x(chosen)} x2={x(chosen)} y1={SIZE.top} y2={floor} />
               {hour.demand_mwh !== null && <circle className="actual" cx={x(chosen)} cy={y(hour.demand_mwh)} r="5" />}
               <circle className="ours" cx={x(chosen)} cy={y(hour.forecast_mwh)} r="5" />
             </>

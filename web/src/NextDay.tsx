@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Forecast, KnownHour, Performance } from './api'
-import { axis, curve, type Point, useWidth } from './chart'
+import { type Chart, curve, isLabelled, LEFT, type Point, RIGHT, useChart } from './chart'
+import { Grid, HourLabels } from './ChartParts'
 import { average, clock, day, longDay, nextClock, number, percent } from './format'
 import { compareDay, REGION_TEXT } from './text'
 
@@ -82,27 +83,22 @@ function usualDay(week: KnownHour[], forecast: Forecast): number[] | null {
   return usual.every((value) => value !== null) ? usual : null
 }
 
-const [TOP, BOTTOM, LEFT, RIGHT, HEIGHT] = [96, 34, 58, 8, 420]
+const SIZE = { height: 420, top: 96, bottom: 34 }
 
 type DayChartProps = { place: string; forecast: Forecast; peak: number; week: KnownHour[] }
 
 function DayChart({ place, forecast, peak, week }: DayChartProps) {
-  const [frame, width] = useWidth()
   const [chosen, setChosen] = useState<number | null>(null)
   const { hours } = forecast
   const usual = usualDay(week, forecast)
   const values = hours.map((hour) => hour.forecast_mwh)
-  const ticks = axis([...values, ...(usual ?? [])])
-  const [low, high] = [ticks[0], ticks[ticks.length - 1]]
-  const step = (width - LEFT - RIGHT) / hours.length
-  const x = (index: number) => LEFT + (index + 0.5) * step
-  const y = (value: number) => TOP + ((high - value) / (high - low)) * (HEIGHT - TOP - BOTTOM)
+  const chart = useChart(hours.length, [...values, ...(usual ?? [])], SIZE)
+  const { frame, width, height, floor, x, y } = chart
   const points = (list: number[]) => list.map((value, index): Point => [x(index), y(value)])
   const line = curve(points(values))
   const at = chosen ?? peak
   const hour = hours[at]
   const difference = usual && Math.round((values[at] / usual[at] - 1) * 100)
-  const every = width < 620 ? 6 : 3
 
   return (
     <figure className="panel">
@@ -115,33 +111,20 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
           </span>
         )}
       </figcaption>
-      <div className="chart" ref={frame} style={{ height: HEIGHT }} onMouseLeave={() => setChosen(null)}>
-        <svg width={width} height={HEIGHT} aria-hidden="true">
+      <div className="chart" ref={frame} style={{ height }} onMouseLeave={() => setChosen(null)}>
+        <svg width={width} height={height} aria-hidden="true">
           <defs>
             <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#5aa5ff" stopOpacity="0.42" />
               <stop offset="1" stopColor="#5aa5ff" stopOpacity="0" />
             </linearGradient>
           </defs>
-          {ticks.map((tick) => (
-            <g key={tick}>
-              <line className="grid" x1={LEFT} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} />
-              <text x={LEFT - 12} y={y(tick) + 5} textAnchor="end">
-                {number(tick)}
-              </text>
-            </g>
-          ))}
-          {hours.map(({ time }, index) =>
-            Number(time.slice(11, 13)) % every === 0 ? (
-              <text key={time} x={x(index)} y={HEIGHT - 8} textAnchor="middle">
-                {clock(time)}
-              </text>
-            ) : null,
-          )}
-          <path className="area" d={`${line}L${x(hours.length - 1)} ${y(low)}L${x(0)} ${y(low)}Z`} />
+          <Grid chart={chart} />
+          <HourLabels chart={chart} times={hours.map((one) => one.time)} y={height - 8} />
+          <path className="area" d={`${line}L${x(hours.length - 1)} ${floor}L${x(0)} ${floor}Z`} />
           {usual && <path className="usual" d={curve(points(usual))} />}
           <path className="ours" d={line} />
-          <line className="cursor" x1={x(at)} x2={x(at)} y1={TOP - 14} y2={y(low)} />
+          <line className="cursor" x1={x(at)} x2={x(at)} y1={SIZE.top - 14} y2={floor} />
           <circle className="peak" cx={x(peak)} cy={y(values[peak])} r="6" />
           {at !== peak && <circle className="here" cx={x(at)} cy={y(values[at])} r="6" />}
         </svg>
@@ -166,7 +149,7 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
           className="hours"
           role="group"
           aria-label="Electricity use for each hour. Choose an hour to read its value."
-          style={{ left: LEFT, right: RIGHT, top: TOP - 14, bottom: 0 }}
+          style={{ left: LEFT, right: RIGHT, top: SIZE.top - 14, bottom: 0 }}
         >
           {hours.map(({ time }, index) => (
             <button
@@ -181,7 +164,7 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
           ))}
         </div>
       </div>
-      <Temperatures hours={hours} every={every} width={width} x={x} />
+      <Temperatures hours={hours} chart={chart} />
       {hours.some((hour) => hour.temperature_c !== null) && (
         <p className="hint">
           Temperature {place}, forecast about two days earlier by the American weather service NOAA (GFS
@@ -192,13 +175,8 @@ function DayChart({ place, forecast, peak, week }: DayChartProps) {
   )
 }
 
-function Temperatures(props: {
-  hours: Forecast['hours']
-  every: number
-  width: number
-  x: (index: number) => number
-}) {
-  const { hours, every, width, x } = props
+function Temperatures({ hours, chart }: { hours: Forecast['hours']; chart: Chart }) {
+  const { width, x } = chart
   const known = hours.flatMap((hour, index) => (hour.temperature_c === null ? [] : [[index, hour.temperature_c]]))
   if (known.length < 2) return null
   const degrees = known.map(([, value]) => value)
@@ -211,7 +189,7 @@ function Temperatures(props: {
       </text>
       <path className="warmth" d={curve(known.map(([index, value]): Point => [x(index), y(value)]))} />
       {known.map(([index, value]) =>
-        Number(hours[index].time.slice(11, 13)) % every === 0 ? (
+        isLabelled(hours[index].time, chart) ? (
           <g key={index}>
             <circle className="warmth" cx={x(index)} cy={y(value)} r="3" />
             <text x={x(index)} y={y(value) - 10} textAnchor="middle">
