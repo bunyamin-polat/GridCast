@@ -308,6 +308,7 @@ class ForecastStore:
         self._region = region
 
     def create_tables(self) -> None:
+        """Create or update the tables and views. Safe to run again."""
         for statement in (LOCK, CREATE_TABLES, CREATE_VIEWS):
             self._connection.execute(statement)
 
@@ -451,6 +452,7 @@ class ForecastStore:
         return table
 
     def is_alive(self) -> bool:
+        """Tell whether the database answers."""
         return self._connection.execute("SELECT 1").fetchone() is not None
 
 

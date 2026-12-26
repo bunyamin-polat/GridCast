@@ -70,6 +70,7 @@ class ZoneModel(RegressorMixin, BaseEstimator):
         return self
 
     def predict(self, features: pd.DataFrame) -> np.ndarray:
+        """Forecast the whole region: the sum of all zones."""
         return self.predict_zones(features).sum(axis="columns").to_numpy()
 
     def predict_zones(self, features: pd.DataFrame) -> pd.DataFrame:

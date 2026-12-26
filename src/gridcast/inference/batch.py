@@ -23,6 +23,8 @@ NAIVE = "naive"  # stored in place of a model version
 
 @dataclass(frozen=True)
 class DayForecast:
+    """The forecast for one local day, and how it was made."""
+
     issue_time: pd.Timestamp
     values: pd.Series  # MWh, one value per hour of the day, by start of the hour in UTC
     model_version: str

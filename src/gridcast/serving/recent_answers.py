@@ -19,10 +19,12 @@ class RecentAnswers:
         self._answers: dict[Hashable, tuple[float, bytes]] = {}
 
     def get(self, key: Hashable) -> bytes | None:
+        """Return a stored answer, unless it is too old."""
         saved_at, answer = self._answers.get(key, (0.0, None))
         return answer if self._clock() - saved_at < self._keep_seconds else None
 
     def save(self, key: Hashable, answer: bytes) -> None:
+        """Keep an answer for a short time."""
         if len(self._answers) >= self._max_answers:
             self._answers.clear()  # simple, and enough for a handful of days
         self._answers[key] = (self._clock(), answer)

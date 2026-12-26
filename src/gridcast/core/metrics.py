@@ -47,6 +47,7 @@ class Difference:
 
     @property
     def is_tie(self) -> bool:
+        """Zero is inside the range, so the difference can be luck."""
         return self.low <= 0 <= self.high
 
 

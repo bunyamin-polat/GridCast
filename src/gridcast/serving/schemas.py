@@ -10,12 +10,16 @@ Day = Annotated[dt.date, Field(ge=dt.date(2000, 1, 1), le=dt.date(2100, 1, 1))]
 
 
 class RegionResponse(BaseModel):
+    """One region that has forecasts."""
+
     key: str = Field(description="Use this in the other requests")
     name: str
     timezone: str
 
 
 class HourForecast(BaseModel):
+    """The forecast for one hour."""
+
     time: dt.datetime = Field(description="Start of the hour, in local time")
     forecast_mwh: float
     temperature_c: float | None = Field(description="Weather forecast. Empty for a fallback")
@@ -26,6 +30,8 @@ class HourForecast(BaseModel):
 
 
 class DayForecastResponse(BaseModel):
+    """The forecast for one local day."""
+
     region: str
     date: dt.date
     source: Literal["model", "fallback"] = Field(
@@ -37,6 +43,8 @@ class DayForecastResponse(BaseModel):
 
 
 class KnownHour(BaseModel):
+    """One past hour: what we forecast and what really happened."""
+
     time: dt.datetime
     forecast_mwh: float
     demand_mwh: float | None = Field(description="Empty when the source has no value")
@@ -46,6 +54,8 @@ class KnownHour(BaseModel):
 
 
 class PerformanceResponse(BaseModel):
+    """How good the last forecasts were."""
+
     region: str
     recent_average_mwh: float = Field(description="Average hour of the last three weeks")
     first_day: dt.date
@@ -60,11 +70,15 @@ class PerformanceResponse(BaseModel):
 
 
 class HistoryResponse(BaseModel):
+    """Forecast and real use of past days."""
+
     region: str
     hours: list[KnownHour] = Field(description="Forecast and real use, up to 28 known days")
 
 
 class ScenarioRequest(BaseModel):
+    '''The question "what if the whole day were warmer or colder?"'''
+
     model_config = ConfigDict(extra="forbid")
 
     region: str = "new_york"
@@ -75,12 +89,16 @@ class ScenarioRequest(BaseModel):
 
 
 class ScenarioHour(BaseModel):
+    """One hour as forecast, and with the changed temperature."""
+
     time: dt.datetime
     forecast_mwh: float
     scenario_mwh: float
 
 
 class ScenarioResponse(BaseModel):
+    """The answer to a "what if" question."""
+
     region: str
     date: dt.date
     temperature_change_c: float
@@ -90,6 +108,8 @@ class ScenarioResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    """Whether the API can answer, and which models it uses."""
+
     status: Literal["ok", "unavailable"]
     database: bool
     models: dict[str, str | None] = Field(

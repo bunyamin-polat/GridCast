@@ -55,6 +55,7 @@ def _number(value: float | None) -> str:
 
 
 def main() -> None:
+    """Print the comparison of two backtest files."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)

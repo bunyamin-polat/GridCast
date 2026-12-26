@@ -18,6 +18,7 @@ WEB_PAGE = Path("web/dist")
 
 
 def build() -> FastAPI:
+    """Connect the API to Postgres and MLflow."""
     configure_logging()
     configs = load_all_configs()
     # Database and serving settings are the same for all regions.

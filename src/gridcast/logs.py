@@ -22,6 +22,7 @@ class JsonFormatter(logging.Formatter):
     """One JSON object per line, so each part can be searched on its own."""
 
     def format(self, record: logging.LogRecord) -> str:
+        """Return one line of JSON for each message."""
         entry = {
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname.lower(),
@@ -54,6 +55,7 @@ def make_handler() -> logging.Handler:
 
 
 def configure_logging() -> None:
+    """Send all messages to the output. Call this once at the start."""
     logging.basicConfig(level=logging.INFO, handlers=[make_handler()], force=True)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").addFilter(_HideHealthChecks())

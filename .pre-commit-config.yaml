@@ -18,5 +18,6 @@ repos:
       - id: check-added-large-files
       - id: detect-private-key
       - id: check-yaml
+        exclude: ^mkdocs\.yml$ # it names Python functions, and `make docs` checks it
       - id: end-of-file-fixer
       - id: trailing-whitespace

@@ -1,0 +1,117 @@
+site_name: GridCast
+site_description: Tomorrow's electricity demand, hour by hour, for New York State and the city of Zurich.
+site_url: https://bunyamin-polat.github.io/GridCast/
+repo_url: https://github.com/bunyamin-polat/GridCast
+repo_name: bunyamin-polat/GridCast
+edit_uri: ""
+
+theme:
+  name: material
+  logo: images/logo.svg
+  favicon: images/logo.svg
+  font: false # the fonts of the reader's computer, nothing is loaded from other websites
+  icon: {repo: fontawesome/brands/github}
+  features:
+    - content.code.copy
+    - navigation.indexes
+    - navigation.tabs
+    - navigation.top
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-night, name: Dark}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-sunny, name: Light}
+
+extra_css: [style.css]
+
+# Only these pages are part of the website. Notes that somebody keeps in docs/ stay out.
+exclude_docs: |
+  *.md
+  !/index.md
+  !/guide.md
+  !/runbook.md
+  !/adr/*.md
+  !/reference/*.md
+
+# With `--strict`, a broken link or a page that is not in the list below stops the build.
+validation:
+  nav: {omitted_files: warn, not_found: warn, absolute_links: warn}
+  links: {not_found: warn, anchors: warn, absolute_links: warn, unrecognized_links: warn}
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.highlight: {anchor_linenums: true}
+  - pymdownx.superfences
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_submodules: true
+            show_root_heading: false
+            show_root_toc_entry: false
+            heading_level: 2
+            members_order: source
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+
+nav:
+  - Home: index.md
+  - Guide: guide.md
+  - Runbook: runbook.md
+  - Decisions:
+      - adr/index.md
+      - adr/0001-date-range-and-split.md
+      - adr/0002-comparing-models-after-retraining.md
+      - adr/0003-train-on-older-data.md
+      - adr/0004-no-separate-object-store.md
+      - adr/0005-several-regions.md
+      - adr/0006-weather-for-the-whole-state.md
+      - adr/0007-zurich-with-late-data.md
+      - adr/0008-logs-in-loki.md
+      - adr/0009-drift.md
+      - adr/0010-web-page-in-the-api.md
+      - adr/0011-sunlight-for-solar-panels.md
+      - adr/0012-linear-model-before-xgboost.md
+      - adr/0013-new-york-demand-from-the-grid-operator.md
+      - adr/0014-forecast-every-zone.md
+      - adr/0015-the-api-on-kubernetes.md
+      - adr/0016-a-model-in-the-background.md
+      - adr/0017-a-new-version-gets-few-requests-first.md
+      - adr/0018-ray-for-the-search.md
+      - adr/0019-a-real-forecast-never-changes.md
+      - adr/0020-what-error-is-normal.md
+      - adr/0021-a-range-around-the-forecast.md
+      - adr/0022-the-whole-project-on-one-server.md
+      - adr/0023-a-website-from-the-code.md
+  - Code:
+      - reference/index.md
+      - core: reference/core.md
+      - adapters: reference/adapters.md
+      - training: reference/training.md
+      - inference: reference/inference.md
+      - jobs: reference/jobs.md
+      - serving: reference/serving.md
+      - settings and logs: reference/config.md

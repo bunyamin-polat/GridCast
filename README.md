@@ -11,7 +11,7 @@
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1257b0.svg)](LICENSE)
 
-[Results](#how-good-is-it) · [How it works](#how-it-works) · [Try it](#try-it) · [Guide](docs/guide.md) · [Decisions](docs/adr/)
+[Results](#how-good-is-it) · [How it works](#how-it-works) · [Try it](#try-it) · [Guide](docs/guide.md) · [Decisions](docs/adr/) · [Website](https://bunyamin-polat.github.io/GridCast/)
 
 <img src="docs/images/page.png" width="880" alt="The web page: New York State will use the most electricity at 18:00, with a curve for all 24 hours and a likely range around it">
 
@@ -108,8 +108,9 @@ Add `REGION=zurich` to `data`, `train` and `promote` for the second region.
 | Read this | To learn |
 |---|---|
 | [Guide](docs/guide.md) | How to use it: all commands, the API, the dashboard, Kubernetes and AWS |
-| [Decisions](docs/adr/) | Why things are built this way: 22 short notes, with the numbers behind them |
+| [Decisions](docs/adr/) | Why things are built this way: short notes, with the numbers behind them |
 | [Runbook](docs/runbook.md) | What to do when an alert arrives, and backups |
+| [Website](https://bunyamin-polat.github.io/GridCast/) | All of the above, and a description of every part of the code |
 | [What drives demand?](notebooks/01_eda.ipynb) | How the two regions differ, in charts |
 | [What do the models look at?](notebooks/02_results.ipynb) | The errors by month, the hardest week, and the effect of the weather |
 
