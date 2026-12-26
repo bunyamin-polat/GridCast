@@ -40,6 +40,7 @@ def list_raw_files(config: Config) -> Path:
 
 
 def newest_raw_files(config: Config) -> list[str]:
+    """Return the newest raw files of demand and weather."""
     demand = config.paths.raw / config.demand.source
     return [*newest_versions(demand), *newest_versions(config.raw_weather)]
 

@@ -33,6 +33,8 @@ _ZONE_INPUT = re.compile(rf"^(demand_[a-z]+_\d+h_|{RADIATION})")
 
 
 class FeatureSettings(BaseModel):
+    """Which inputs a region uses."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     # Demand from this many hours ago is always published when the forecast is made.

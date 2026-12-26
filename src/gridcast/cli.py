@@ -24,6 +24,7 @@ COMMANDS = {
 
 
 def main() -> None:
+    """Run one command for one region, for example `forecast --region zurich`."""
     parser = argparse.ArgumentParser(prog="gridcast", description=__doc__)
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("--region", choices=list_regions(), default="new_york")

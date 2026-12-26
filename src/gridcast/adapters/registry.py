@@ -44,6 +44,8 @@ TRUSTED = [
 
 
 class RegistrySettings(BaseModel):
+    """Where MLflow runs, and the names used in it."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     tracking_uri: str
@@ -53,12 +55,16 @@ class RegistrySettings(BaseModel):
 
 @dataclass(frozen=True)
 class RegisteredModel:
+    """A model with its version and tags."""
+
     version: str
     tags: dict[str, str]
     model: Any
 
 
 class Registry:
+    """Talks to MLflow about the models of one region."""
+
     def __init__(self, settings: RegistrySettings) -> None:
         self._name = settings.model_name
         self._experiment = settings.experiment

@@ -15,6 +15,8 @@ from gridcast.training.models import make_model, model_from_config
 
 @dataclass(frozen=True)
 class Challenge:
+    """The result of a competition between the model in use and a new one."""
+
     scores: pd.DataFrame
     checks: list[Check]
     difference: Difference  # above zero, the new model is worse

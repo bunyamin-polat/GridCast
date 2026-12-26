@@ -14,6 +14,8 @@ from gridcast.training.models import make_model, model_from_config
 
 @dataclass(frozen=True)
 class FinalResult:
+    """A tested model with its forecasts, scores and checks."""
+
     model: Model
     test: pd.DataFrame  # features and actual demand of the test period
     forecasts: dict[str, pd.Series]

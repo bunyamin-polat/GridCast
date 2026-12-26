@@ -15,9 +15,13 @@ TARGET = "demand_mwh"
 
 
 class Model(Protocol):
-    def fit(self, features: pd.DataFrame, target: pd.Series) -> Any: ...  # noqa: ANN401
+    """Everything that can be trained and can forecast."""
 
-    def predict(self, features: pd.DataFrame) -> Any: ...  # noqa: ANN401
+    def fit(self, features: pd.DataFrame, target: pd.Series) -> Any:  # noqa: ANN401
+        """Learn from the inputs and the demand of past hours."""
+
+    def predict(self, features: pd.DataFrame) -> Any:  # noqa: ANN401
+        """Return the demand for each hour of the inputs."""
 
 
 @dataclass(frozen=True)

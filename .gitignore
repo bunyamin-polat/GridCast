@@ -6,9 +6,10 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
-# Web page
+# Web page and website
 node_modules/
 /web/dist/
+/site/
 *.tsbuildinfo
 
 # Secrets

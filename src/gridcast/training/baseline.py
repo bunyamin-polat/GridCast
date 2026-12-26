@@ -20,6 +20,7 @@ class SeasonalNaive:
         return self
 
     def predict(self, features: pd.DataFrame) -> pd.Series:
+        """Return the demand of the same hour in the newest known week."""
         lags = [
             int(name.removeprefix(LAG).removesuffix("h"))
             for name in features

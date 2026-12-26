@@ -1,0 +1,25 @@
+/* The colours of the GridCast web page. */
+:root {
+  --md-primary-fg-color: #071a35;
+  --md-primary-fg-color--light: #0d2748;
+  --md-primary-fg-color--dark: #041126;
+}
+[data-md-color-scheme="default"] {
+  --md-accent-fg-color: #1257b0;
+  --md-typeset-a-color: #1257b0;
+}
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #8cc0ff;
+  --md-typeset-a-color: #5aa5ff;
+}
+.md-typeset img { border-radius: 10px; }
+.md-typeset table:not([class]) { font-size: 0.72rem; }
+
+/* A line on the left shows which functions belong to a class. */
+.doc-contents:not(.first) { padding-left: 1rem; border-left: 2px solid var(--md-default-fg-color--lightest); }
+
+.md-typeset h1 { font-weight: 700; color: var(--md-default-fg-color); }
+.md-typeset h2 { font-weight: 600; }
+@media (min-width: 60em) {
+  .md-typeset .grid.cards { grid-template-columns: 1fr 1fr; }
+}

@@ -65,6 +65,8 @@ class PlausibleRange(_Settings):
 
 
 class Demand(_Settings):
+    """Where demand comes from, and what a normal value is."""
+
     source: Literal["nyiso", "ewz"]
     # Our name for each zone of the region, and its name in the source.
     zones: dict[str, str] = {}
@@ -76,6 +78,8 @@ class Demand(_Settings):
 
 
 class Point(_Settings):
+    """A place on the map."""
+
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
 
@@ -91,6 +95,8 @@ class Weather(Point):
 
 
 class Backtest(_Settings):
+    """The blocks that a model forecasts one after the other."""
+
     # Blocks before the validation period. They only show how large the errors usually are.
     earlier_block_starts: tuple[date, ...] = Field(min_length=1)
     block_starts: tuple[date, ...] = Field(min_length=1)
@@ -98,6 +104,8 @@ class Backtest(_Settings):
 
 
 class Models(_Settings):
+    """The model in use, the one in the background, and the settings of all models."""
+
     seed: int
     final: str
     # A model that forecasts in the background, to see how good it is on real mornings.
@@ -113,40 +121,54 @@ class Search(_Settings):
 
 
 class Evaluation(_Settings):
+    """The hours and days that are scored on their own."""
+
     peak_hours: tuple[int, ...]
     extreme_share: float = Field(gt=0, lt=0.5)
 
 
 class Gate(_Settings):
+    """What a model must reach before it can be used."""
+
     min_improvement: float = Field(ge=0, lt=1)
     temperature_change_c: float = Field(gt=0)
 
 
 class Retraining(_Settings):
+    """When a new model competes, and when we worry about the current one."""
+
     window_days: int = Field(ge=14, multiple_of=7)
     alert_ratio: float = Field(gt=1)
     wait_days: int = Field(ge=1)
 
 
 class Forecast(_Settings):
+    """How much demand the daily forecast loads, and how it fills missing hours."""
+
     history_days: int
     max_missing_hours: int = Field(ge=0)
     fill_from_days_back: tuple[int, ...]
 
 
 class Schedule(_Settings):
+    """When the jobs run, in local time."""
+
     forecast: str
     compare: str
     retrain: str
 
 
 class Database(_Settings):
+    """How to reach Postgres. User and password come from the environment."""
+
     host: str
     port: int
     name: str
 
 
 class Serving(_Settings):
+    """How the API uses its connections, and how long it keeps answers."""
+
     min_connections: int = Field(ge=1)
     max_connections: int = Field(ge=1)
     wait_seconds: float = Field(gt=0)
@@ -155,6 +177,8 @@ class Serving(_Settings):
 
 
 class Paths(_Settings):
+    """The folders for data, reports and models."""
+
     raw: Path
     interim: Path
     reports: Path
@@ -162,6 +186,8 @@ class Paths(_Settings):
 
 
 class Region(_Settings):
+    """The key of a region and its name for people."""
+
     # The key is part of folder names, addresses and database rows.
     key: str = Field(pattern=r"^[a-z][a-z_]*$")
     name: str
@@ -192,18 +218,22 @@ class Config(_Settings):
 
     @property
     def raw_weather(self) -> Path:
+        """The folder with the downloaded weather of this region."""
         return self.paths.raw / "weather" / self.region.key
 
     @property
     def interim(self) -> Path:
+        """The folder with the cleaned tables of this region."""
         return self.paths.interim / self.region.key
 
     @property
     def reports(self) -> Path:
+        """The folder with the reports of this region."""
         return self.paths.reports / self.region.key
 
     @property
     def saved_models(self) -> Path:
+        """The folder with the saved copies of models of this region."""
         return self.paths.models / self.region.key
 
     @model_validator(mode="after")

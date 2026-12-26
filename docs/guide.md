@@ -1,6 +1,6 @@
 # Guide
 
-How to run GridCast and what each part does. For a short overview, see the [README](../README.md). When an alert arrives, see the [runbook](runbook.md).
+How to run GridCast and what each part does. For a short overview, see the [README](https://github.com/bunyamin-polat/GridCast#readme). When an alert arrives, see the [runbook](runbook.md).
 
 ## Commands
 
@@ -27,12 +27,13 @@ make start    # run everything in Docker: services, API and scheduled jobs
 make stop     # stop the API and the scheduled jobs
 make check   # run lint and tests of the Python code
 make check-web # run lint, tests and build of the web page
+make docs-open # show the website with this guide while you change it
 make help    # list all commands
 ```
 
 ## Regions
 
-Each region has its own settings file in [`configs/regions/`](../configs/regions/), its own model and its own forecasts. The rest of the system is shared.
+Each region has its own settings file in [`configs/regions/`](https://github.com/bunyamin-polat/GridCast/tree/main/configs/regions), its own model and its own forecasts. The rest of the system is shared.
 
 | Key | Region |
 |---|---|
@@ -51,7 +52,7 @@ Run `make start` and open http://localhost:8000. The page is made for people who
 - How good were the last forecasts, next to a simple rule?
 - How is a forecast made? With links to the code and the test results.
 
-The page is written in React and TypeScript, in [`web/`](../web/). The API serves it, so there is no extra service. All region texts are in `web/src/text.ts`. To work on it with live updates, run `make web-dev` next to the API.
+The page is written in React and TypeScript, in [`web/`](https://github.com/bunyamin-polat/GridCast/tree/main/web). The API serves it, so there is no extra service. All region texts are in `web/src/text.ts`. To work on it with live updates, run `make web-dev` next to the API.
 
 ## API
 

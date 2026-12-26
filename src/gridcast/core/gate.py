@@ -7,6 +7,8 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class Check:
+    """One rule of the quality gate and its result."""
+
     name: str
     passed: bool
     detail: str

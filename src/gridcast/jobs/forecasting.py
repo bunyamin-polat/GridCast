@@ -274,10 +274,12 @@ def expected_errors_by_version(forecasts: pd.DataFrame, config: Config) -> pd.Se
 
 
 def today(config: Config) -> date:
+    """Return the current day in the region."""
     return datetime.now(config.timezone).date()
 
 
 def history_start(config: Config, day: date) -> date:
+    """Return the first day of demand that the forecast for `day` needs."""
     return day - timedelta(days=config.forecast.history_days)
 
 
@@ -312,10 +314,12 @@ def expected_errors(local_time: pd.DatetimeIndex, reference: Mapping[str, float]
 
 
 def load_champion(config: Config) -> RegisteredModel:
+    """Load the model in use."""
     return Registry(config.registry).load_champion(config.saved_models)
 
 
 def store_forecasts(config: Config, forecasts: Iterable[DayForecast]) -> None:
+    """Save forecasts together with what the model saw."""
     with open_store(config.region.key, **config.database.model_dump()) as store:
         for forecast in forecasts:
             store.save(

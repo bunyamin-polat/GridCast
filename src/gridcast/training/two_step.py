@@ -30,6 +30,7 @@ class TwoStepModel(RegressorMixin, BaseEstimator):
         self.cooling_above_c = cooling_above_c
 
     def fit(self, features: pd.DataFrame, target: pd.Series) -> Self:
+        """Learn the linear rule first, then its errors."""
         self.usual_level_ = float(features[USUAL_LEVEL].median())
         inputs = self._linear_inputs(features)
         self.linear_ = Ridge(alpha=1.0).fit(inputs, target)
@@ -38,6 +39,7 @@ class TwoStepModel(RegressorMixin, BaseEstimator):
         return self
 
     def predict(self, features: pd.DataFrame) -> np.ndarray:
+        """Add the linear rule and the correction by the trees."""
         rule = self.linear_.predict(self._linear_inputs(features))
         return rule + self.trees_.predict(features)
 

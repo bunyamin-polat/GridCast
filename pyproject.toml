@@ -39,7 +39,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 # ANN: type hints are required. T20: no print. DTZ: datetimes must have a timezone.
-select = ["E", "F", "I", "B", "UP", "SIM", "ANN", "T20", "DTZ"]
+# D10x: everything public says what it does. The website is made from these texts.
+select = ["E", "F", "I", "B", "UP", "SIM", "ANN", "T20", "DTZ", "D100", "D101", "D102", "D103"]
+
+[tool.ruff.lint.per-file-ignores]
+"{deploy,notebooks,pipelines,tests}/**" = ["D"]
 
 [tool.pytest.ini_options]
 # tests/integration needs Postgres. It runs with `make test-integration`.
@@ -54,6 +58,10 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
+]
+docs = [
+    "mkdocs-material>=9.8.3",
+    "mkdocstrings[python]>=1.0.8",
 ]
 search = [
     "ray[default]>=2.61.0",
