@@ -28,6 +28,27 @@ Forecasts, models and raw data only exist on this computer. The sources change o
 
 A backup does not contain `.env`. Keep your passwords in a password manager.
 
+## Switching off for a long time
+
+1. Run `make backup` and copy the newest folder to another disk.
+2. Run `make down`. It stops everything and keeps the data.
+
+**Starting again,** also after months:
+
+```bash
+make start                    # tomorrow's forecast is made within an hour, from 11:05 to 23:05 local time
+make backfill REGION=zurich   # forecast the days in between, as if it were that morning
+make compare REGION=zurich    # add the real demand
+make retrain REGION=zurich    # let a new model compete, if you want one
+```
+
+Do the last three for every region. The page says which forecasts were calculated later.
+
+- The old model still works, but it knows nothing about the time in between. Look at "Too high or too low?" on the dashboard.
+- Forecasts that wait for real demand for more than 60 days are not compared any more.
+- When a job cannot read the data, the source may have changed its address or its format. Each source has its own file in `src/gridcast/adapters/`.
+- Zurich has two local festivals without a fixed date. Add the dates for 2028 and later to `configs/regions/zurich.yaml`.
+
 ## Alerts on your phone
 
 1. In Telegram, write `/newbot` to @BotFather and follow the steps.
