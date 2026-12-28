@@ -87,11 +87,12 @@ The API reads stored forecasts, so `/forecast` works even when no model can be l
 
 ## Daily schedule
 
-New York time. The computer must be on, with `make start` running (or `make up` and `make schedule`).
+Local time of each region. The computer must be on, with `make start` running (or `make up` and `make schedule`).
 
 | Time | Job |
 |---|---|
 | 10:00 | Forecast tomorrow |
+| Every hour from 11:05 to 23:05 | Forecast tomorrow, if that has not happened yet |
 | 11:30 | Compare stored forecasts with actual demand |
 | 12:00 on the 1st of the month | Check whether a new model is better |
 
@@ -103,6 +104,7 @@ There is always a forecast for tomorrow:
 |---|---|
 | Yesterday's demand is late | The hours are filled with the day before |
 | The demand source is down | The last downloaded file is used |
+| The computer was off at 10:00 | The forecast is made within an hour after it is on again. It only uses what was known at 10:00 |
 | MLflow is down | The last saved copy of the model is used. The real errors are still stored, and the daily check for a new model sends an alert |
 | No weather, no model, or an impossible result | The forecast is "same hour last week", marked as `fallback` |
 

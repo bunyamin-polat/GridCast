@@ -114,6 +114,7 @@ forecast:
 schedule:
   # Local time, written as "minute hour day month weekday".
   forecast: "0 10 * * *"
+  catch_up: "5 11-23 * * *"
   compare: "30 11 * * *"
   retrain: "0 12 1 * *"
 

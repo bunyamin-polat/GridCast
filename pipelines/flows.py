@@ -15,7 +15,7 @@ from prefect.deployments.runner import RunnerDeployment
 from prefect.schedules import Cron
 
 from gridcast.config import Config, load_all_configs, load_config
-from gridcast.jobs.forecasting import run_comparison, run_forecast
+from gridcast.jobs.forecasting import forecast_if_missing, run_comparison, run_forecast
 from gridcast.jobs.retraining import retrain_if_needed, run_retraining
 from gridcast.logs import make_handler, run_job
 
@@ -30,6 +30,14 @@ _logger.addHandler(make_handler())
 def forecast_flow(region: str) -> None:
     """Forecast tomorrow. If the model cannot run, the job itself uses last week's demand."""
     run_job("forecast", run_forecast, load_config(region))
+
+
+# Prefect can forget a job that was planned while the computer was off. This one comes every hour,
+# so it also helps after a restart or a long problem of a source.
+@flow(name="catch-up", timeout_seconds=1200)
+def catch_up_flow(region: str) -> None:
+    """Forecast tomorrow when that has not happened yet."""
+    run_job("catch-up", forecast_if_missing, load_config(region))
 
 
 # As long as the retraining, because it can start one.
@@ -63,6 +71,7 @@ def plan_all() -> list[RunnerDeployment]:
         for config in load_all_configs().values()
         for job, cron in (
             (forecast_flow, config.schedule.forecast),
+            (catch_up_flow, config.schedule.catch_up),
             (compare_flow, config.schedule.compare),
             (retrain_flow, config.schedule.retrain),
         )

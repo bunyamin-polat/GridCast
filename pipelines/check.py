@@ -11,7 +11,7 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-JOBS = ("forecast", "compare", "retrain")
+JOBS = ("forecast", "catch-up", "compare", "retrain")
 # The scheduler asks Prefect for work every 10 seconds.
 SILENT_FOR = timedelta(seconds=30)
 
