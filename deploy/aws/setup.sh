@@ -70,6 +70,7 @@ else
   done
 fi
 share_data
-make start
+# The image that was tested after the merge. A branch has none, so it is built here.
+make start-published || make start
 make smoke-test
 echo "GridCast is ready"

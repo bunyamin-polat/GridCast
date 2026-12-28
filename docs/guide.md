@@ -26,6 +26,7 @@ make backup   # save forecasts, models and raw data, see the runbook
 make schedule # run the jobs below on time, until you stop it
 make api      # start the API on http://localhost:8000
 make start    # run everything in Docker: services, API and scheduled jobs
+make start-published  # the same with the image from the last merge, without building it
 make stop     # stop the API and the scheduled jobs
 make check   # run lint and tests of the Python code
 make check-web # run lint, tests and build of the web page
@@ -194,7 +195,8 @@ region      = "eu-central-2"    # Zurich, about 10% more expensive
 - **Every pull request:** lint, the fast tests and this website. What else runs depends on the changed files: the database tests, the web page tests, the running Docker image, and the same image in Kubernetes. A change of only texts takes about a minute instead of six. The rules are in [`.github/needed.py`](https://github.com/bunyamin-polat/GridCast/blob/main/.github/needed.py). A file it does not know starts everything.
 - **Every Monday:** everything runs, whatever has changed.
 - **When the model can change:** a comment shows its error before and after, on the 2025 validation period.
-- **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. An older tag is the way back when a release is bad.
+- **Every merge:** the image is built, tested and published as `ghcr.io/bunyamin-polat/gridcast`, with the commit as its tag. This happens for Intel or AMD processors and for ARM, each on a real one. An older tag is the way back when a release is bad.
+- **Where it runs:** `make start-published` downloads this image instead of building a new one. The server in AWS does the same. See [decision 27](adr/0027-build-once-run-everywhere.md).
 
 ## Results of the first test
 

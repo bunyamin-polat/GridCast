@@ -83,3 +83,19 @@ def test_the_api_does_not_load_the_code_that_kubernetes_does_not_test() -> None:
     assert "src/gridcast/serving/app" in loaded
     for module in loaded:
         assert find_needed([f"{module}.py"])["cluster"], module
+
+
+def test_the_published_image_was_tested_on_both_processors() -> None:
+    """A job that only builds for ARM would publish something that never ran."""
+    jobs = yaml.safe_load(Path(".github/workflows/cd.yml").read_text(encoding="utf-8"))["jobs"]
+    computers = jobs["publish"]["strategy"]["matrix"]["include"]
+    commands = [step.get("run", "") for step in jobs["publish"]["steps"]]
+    [combine] = [step["run"] for step in jobs["combine"]["steps"]]
+
+    assert {one["processor"] for one in computers} == {"amd64", "arm64"}
+    assert jobs["publish"]["runs-on"] == "${{ matrix.computer }}"
+    pushed = next(i for i, command in enumerate(commands) if "docker push" in command)
+    assert commands.index("make start") < commands.index("make smoke-test") < pushed
+    assert jobs["combine"]["needs"] == "publish"
+    for one in computers:
+        assert f'"$IMAGE:$GITHUB_SHA-{one["processor"]}"' in combine
