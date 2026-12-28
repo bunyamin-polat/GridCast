@@ -103,12 +103,12 @@ def test_daily_errors_compare_the_same_known_hours() -> None:
         store.save_actuals(actuals)
         store.save_actuals(actuals)  # running it again changes nothing
         rows = store._connection.execute(
-            "SELECT day::text, hours, model_error, naive_error, operator_error, used_fallback"
-            " FROM daily_errors"
+            "SELECT day::text, hours, model_error, naive_error, operator_error, used_fallback,"
+            " model_bias FROM daily_errors"
         ).fetchall()
 
     # The forecasts were 110 and 111. The third hour has no demand yet.
-    assert rows == [("2026-01-01", 2, 10.5, 20.0, None, False)]
+    assert rows == [("2026-01-01", 2, 10.5, 20.0, None, False, 10.5)]
 
 
 @pytest.mark.usefixtures("_schema")
@@ -130,7 +130,13 @@ def test_recent_errors_and_unseen_inputs() -> None:
         store.save_unseen(date(2026, 1, 2), unseen.head(0))  # nothing unusual any more
         left = store._connection.execute("SELECT count(*) FROM unseen_inputs").fetchone()
 
-    assert recent == {"days": 2, "model_error": 10, "naive_error": 30, "expected_error": 5}
+    assert recent == {
+        "days": 2,
+        "model_error": 10,
+        "naive_error": 30,
+        "expected_error": 5,
+        "model_bias": 10.0,
+    }
     assert left == (0,)
     assert (performance["first_day"], performance["days"]) == (date(2026, 1, 2), 2)
     assert (performance["model_share"], performance["naive_share"]) == (0.1, 0.3)

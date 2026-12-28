@@ -563,15 +563,130 @@
     },
     {
       "type": "timeseries",
+      "title": "Too high or too low? $region",
+      "description": "Forecast minus real demand, as a share of average demand. Above zero, the forecast was too high. Single days go up and down. When the line of 7 days stays on one side, the model has a habit.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 15
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "postgres"
+          },
+          "rawSql": "SELECT time, one_day AS \"One day\", CASE WHEN days = 7 THEN week END AS \"Last 7 days\" FROM (SELECT day::timestamp AT TIME ZONE r.timezone AS time, model_bias / average_demand AS one_day, count(*) OVER last AS days, sum(model_bias * hours) OVER last / sum(average_demand * hours) OVER last AS week FROM daily_errors JOIN regions r USING (region) WHERE region = '$region' AND hours >= 23 WINDOW last AS (ORDER BY day ROWS 6 PRECEDING)) AS all_days WHERE $__timeFilter(time) ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "axisCenteredZero": true,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#8e8e8e",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "One day"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 45
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last 7 days"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a352cc"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "never"
+              }
+            ]
+          }
+        ]
+      },
+      "id": 10
+    },
+    {
+      "type": "timeseries",
       "title": "API speed",
       "description": "99% of the answers are faster than this. The target is 100 ms.",
       "timeFrom": "6h",
       "interval": "1m",
       "gridPos": {
         "h": 9,
-        "w": 6,
-        "x": 12,
-        "y": 15
+        "w": 12,
+        "x": 0,
+        "y": 47
       },
       "datasource": {
         "type": "prometheus",
@@ -638,9 +753,9 @@
       "interval": "1m",
       "gridPos": {
         "h": 9,
-        "w": 6,
-        "x": 18,
-        "y": 15
+        "w": 12,
+        "x": 12,
+        "y": 47
       },
       "datasource": {
         "type": "prometheus",

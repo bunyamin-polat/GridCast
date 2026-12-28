@@ -6,7 +6,7 @@ Start with the dashboard: http://localhost:3000/d/gridcast. The box "Problems" o
 |---|---|---|
 | **No forecast for tomorrow** | It is after 11:00 local time and nothing is stored | Look at http://localhost:4200 for a failed job. Run `make forecast REGION=...` |
 | **The model often fails** | "Same hour in an earlier week" replaced the model on more than 2 days in a week | Read the reason under "Problems". Usually the weather service or MLflow cannot be reached |
-| **The forecasts are worse than usual** | The error of the last 7 known days is more than 1.5 times the expected one | Look at the chart. One extreme or special day is normal. If it goes on, run `make retrain REGION=...` |
+| **The forecasts are worse than usual** | The error of the last 7 known days is more than 1.5 times the expected one | Look at the charts. "Too high or too low?" shows the direction. One extreme or special day is normal. If it goes on, run `make retrain REGION=...` |
 | **Demand data is late** | The newest demand is 3 days later than normal | Nothing is broken on our side. Forecasts go on, but get worse. Check the website of the source |
 | **A job failed** | A job stopped with an error, after Prefect tried again | Read the reason under "Problems", then run the same job by hand |
 | **The API does not answer** | No answer for 10 minutes | Normal after `make stop`. Otherwise run `make start` |

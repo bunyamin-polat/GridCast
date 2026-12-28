@@ -54,7 +54,7 @@ unit_tests:
           - {region: zurich, timezone: Europe/Zurich}
     expect:
       rows:
-        - {region: zurich, day: 2026-12-26, hours: 2, average_demand: 305, model_error: 15, naive_error: 10, operator_error: null, used_fallback: true}
+        - {region: zurich, day: 2026-12-26, hours: 2, average_demand: 305, model_error: 15, model_bias: -5, naive_error: 10, operator_error: null, used_fallback: true}
 
   - name: only_the_first_check_after_ten_counts
     model: demand_delays
