@@ -26,6 +26,7 @@ TEMPERATURE_WINDOW_HOURS = 24
 # Columns for other points start in the same way, such as temperature_c_buffalo.
 TEMPERATURE = "temperature_c"
 AVERAGE_TEMPERATURE = "temperature_mean_24h"
+DEW_POINT = "dew_point_c"
 RADIATION = "radiation_wm2"
 
 # Inputs that only a model for single zones needs, such as demand_lag_48h_buffalo.
@@ -182,10 +183,23 @@ def change_temperature(
     features: pd.DataFrame, degrees: float, settings: FeatureSettings
 ) -> pd.DataFrame:
     """Return the same features for a day that is warmer or colder all day, and the day before."""
-    changed = features.copy()
+    return _add_degrees(shift_temperature(features, degrees), settings)
+
+
+def shift_temperature(table: pd.DataFrame, degrees: float) -> pd.DataFrame:
+    """Make the weather of every point warmer or colder. Works for weather and for features.
+
+    Cold air holds less water. The dew point cannot be above the temperature, so it goes down with
+    it. Without this, the model would get weather that does not exist.
+    """
+    changed = table.copy()
     kinds = (TEMPERATURE, AVERAGE_TEMPERATURE)
-    changed[[name for name in features if name.startswith(kinds)]] += degrees
-    return _add_degrees(changed, settings)
+    changed[[name for name in table if name.startswith(kinds)]] += degrees
+    for name in table:
+        if name.startswith(DEW_POINT):
+            temperature = changed[name.replace(DEW_POINT, TEMPERATURE)]
+            changed[name] = changed[name].mask(changed[name] > temperature, temperature)
+    return changed
 
 
 def _add_degrees(features: pd.DataFrame, settings: FeatureSettings) -> pd.DataFrame:

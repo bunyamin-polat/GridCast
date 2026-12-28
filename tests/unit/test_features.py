@@ -13,6 +13,7 @@ from gridcast.core.features import (
     build_features,
     change_temperature,
     is_zone_input,
+    shift_temperature,
 )
 from gridcast.core.quality import DataQualityError
 
@@ -202,6 +203,35 @@ def test_changing_the_features_equals_changing_the_weather() -> None:
     actual = change_temperature(build(NORMAL_DAY, demand, weather), 5, SETTINGS)
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_colder_air_cannot_hold_more_water_than_possible() -> None:
+    """The dew point says how much water is in the air. It is never above the temperature."""
+    demand, weather = make_tables(NORMAL_DAY)
+    weather = weather.assign(
+        temperature_c=20.0, dew_point_c=12.0, temperature_c_buffalo=15.0, dew_point_c_buffalo=14.0
+    )
+    features = build(NORMAL_DAY, demand, weather)
+
+    def dew_points(degrees: float) -> list[float]:
+        changed = change_temperature(features, degrees, SETTINGS)
+        # The same question, asked before the features are built.
+        same = build(NORMAL_DAY, demand, shift_temperature(weather, degrees))
+        pd.testing.assert_frame_equal(changed, same)
+        return changed[["dew_point_c", "dew_point_c_buffalo"]].iloc[0].tolist()
+
+    assert dew_points(5) == [12, 14]  # warmer air keeps its water
+    assert dew_points(-5) == [12, 10]  # in Buffalo, a part of it becomes rain or fog
+    assert dew_points(-10) == [10, 5]
+
+
+def test_a_missing_dew_point_stays_missing() -> None:
+    """Forecasts from before 2024 have none. The training data also goes through this function."""
+    weather = pd.DataFrame({"temperature_c": [20.0, 20.0], "dew_point_c": [np.nan, 12.0]})
+
+    for degrees in (0, -10):
+        assert shift_temperature(weather, degrees)["dew_point_c"].isna().tolist() == [True, False]
+    pd.testing.assert_frame_equal(shift_temperature(weather, 0), weather)
 
 
 def test_every_point_gets_its_own_average_temperature() -> None:

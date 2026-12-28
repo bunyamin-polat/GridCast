@@ -257,7 +257,8 @@ def create_app(
     def ask_what_if(request: ScenarioRequest) -> ScenarioResponse:
         """Ask the model again for a day that is warmer or colder than forecast.
 
-        Only the temperature changes. Humidity, wind and clouds stay the same.
+        Wind, clouds and sunlight stay the same. The water in the air too, but colder air can hold
+        less of it.
         """
         service = find_region(request.region)
         config = service.config
