@@ -289,16 +289,25 @@ def read_forecasts_to_compare(config: Config) -> pd.DataFrame:
 
 
 def expected_errors_by_version(forecasts: pd.DataFrame, config: Config) -> pd.Series:
-    """Return for each hour the error that is normal for the model behind its forecast."""
+    """Return for each hour the error that is normal for the model behind its forecast.
+
+    It is empty when nobody knows it: MLflow is down, or the region has no model yet. The real
+    errors are stored anyway, and the next comparison adds what is missing.
+    """
     registry = Registry(config.registry)
-    parts = []
-    for version, rows in forecasts.groupby("model_version"):
-        # Behind a fallback stands the model that should have made the forecast.
-        known = registry.find(CHAMPION) if version == NAIVE else version
-        hours = pd.DatetimeIndex(rows["time"])
-        expected = expected_errors(hours.tz_convert(config.timezone), registry.metrics(known))
-        parts.append(pd.Series(expected, index=hours))
-    return pd.concat(parts)
+    result = pd.Series(float("nan"), index=pd.DatetimeIndex(forecasts["time"]))
+    try:
+        for version, rows in forecasts.groupby("model_version"):
+            # Behind a fallback stands the model that should have made the forecast.
+            known = registry.find(CHAMPION) if version == NAIVE else version
+            if known is None:
+                continue
+            hours = pd.DatetimeIndex(rows["time"])
+            local = hours.tz_convert(config.timezone)
+            result[hours] = expected_errors(local, registry.metrics(known))
+    except Exception:
+        logger.exception("could not read the normal errors, the real errors are not affected")
+    return result
 
 
 def today(config: Config) -> date:

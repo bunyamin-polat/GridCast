@@ -165,7 +165,9 @@ VALUES (%s, %s, %s, %s, %s, %s)
 ON CONFLICT (region, target_time) DO UPDATE SET demand_mwh = EXCLUDED.demand_mwh,
                                                 naive_mwh = EXCLUDED.naive_mwh,
                                                 operator_mwh = EXCLUDED.operator_mwh,
-                                                expected_error = EXCLUDED.expected_error
+                                                -- Unknown while MLflow is down. Keep the old one.
+                                                expected_error = coalesce(
+                                                    EXCLUDED.expected_error, actuals.expected_error)
 """
 
 SAVE_UNSEEN = """
@@ -178,7 +180,8 @@ READ_RECENT_ERRORS = """
 SELECT count(*) AS days,
        sum(model_error * hours) / sum(hours)    AS model_error,
        sum(naive_error * hours) / sum(hours)    AS naive_error,
-       sum(expected_error * hours) / sum(hours) AS expected_error
+       sum(expected_error * hours)
+           / sum(hours) FILTER (WHERE expected_error IS NOT NULL) AS expected_error
 FROM (
     SELECT * FROM daily_errors
     WHERE region = %s AND day >= %s AND hours >= 23

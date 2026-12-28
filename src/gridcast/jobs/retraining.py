@@ -9,6 +9,7 @@ import pandas as pd
 from gridcast.adapters.forecast_store import open_store
 from gridcast.adapters.registry import (
     CHALLENGER,
+    CHAMPION,
     SHADOW,
     WEATHER_TAG,
     RegisteredModel,
@@ -212,6 +213,16 @@ def report_difference(difference: Difference) -> None:
     )
 
 
+def retrain_if_needed(config: Config) -> None:
+    """Start a competition when the last weeks were bad. Runs every day after the comparison.
+
+    This needs MLflow. The comparison before it does not, so this is also what fails, and sends an
+    alert, when MLflow is down.
+    """
+    if needs_new_model(config):
+        run_retraining(config)
+
+
 def needs_new_model(config: Config) -> bool:
     """Tell whether the last weeks were so bad that a new model should compete right now.
 
@@ -220,6 +231,8 @@ def needs_new_model(config: Config) -> bool:
     registry = Registry(config.registry)
     if registry.find(CHALLENGER) is not None:
         return False  # a new model already waits for a decision
+    if registry.find(CHAMPION) is None:
+        return False  # there is no model yet that could have become worse
     champion = load_champion(config)
     first = first_fair_day(champion, config.features.safe_lag_hours)
     window = config.retraining.window_days
@@ -227,9 +240,9 @@ def needs_new_model(config: Config) -> bool:
         recent = store.read_recent_errors(first, window)
     if recent["days"] < window:
         return False
-    limit = config.retraining.alert_ratio * recent["expected_error"]
-    error = recent["model_error"]
-    if error <= limit and error <= recent["naive_error"]:
+    expected, error = recent["expected_error"], recent["model_error"]
+    is_high = expected is not None and error > config.retraining.alert_ratio * expected
+    if not is_high and error <= recent["naive_error"]:
         return False
     newest = registry.find_newest_run({"region": config.region.key, "competition": NEW_DATA})
     if newest is not None:
@@ -240,10 +253,10 @@ def needs_new_model(config: Config) -> bool:
             logger.info("the error is still high. The next competition can start on %s", next_day)
             return False
     logger.warning(
-        "the error of the last %d days is %.1f, expected were %.1f. A new model competes now",
+        "the error of the last %d days is %.1f, expected were %s. A new model competes now",
         window,
         error,
-        recent["expected_error"],
+        "unknown" if expected is None else f"{expected:.1f}",
     )
     return True
 

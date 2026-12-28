@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from mlflow.exceptions import MlflowException
 
 from gridcast.adapters.forecast_store import open_store
 from gridcast.core.calendar import hours_in_days
@@ -16,7 +17,12 @@ from gridcast.jobs.forecasting import (
     run_comparison,
     run_forecast,
 )
-from gridcast.jobs.retraining import needs_new_model, run_retraining, run_shadow_training
+from gridcast.jobs.retraining import (
+    needs_new_model,
+    retrain_if_needed,
+    run_retraining,
+    run_shadow_training,
+)
 from gridcast.jobs.training import run_training
 
 BOTH_REGIONS = pytest.mark.parametrize("region", ["new_york", "zurich"])
@@ -167,6 +173,68 @@ def test_late_demand_is_compared_even_after_a_new_model_came(
 
     days = query(world, "SELECT day, hours, expected_error FROM daily_errors")
     assert days == [(TODAY + timedelta(days=1), 24, 100)]
+
+
+def test_the_real_errors_are_stored_while_mlflow_is_down(
+    make_world: MakeWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = make_world("new_york", TODAY)
+    world.train_champion()
+    make_forecast(world, TODAY)
+    world.now += timedelta(days=3)
+    normal = world.config
+    # A real address where nothing answers.
+    monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
+    registry = normal.registry.model_copy(update={"tracking_uri": "http://localhost:1"})
+    without_mlflow = normal.model_copy(update={"registry": registry})
+    errors = "SELECT hours, model_error > 0, expected_error FROM daily_errors"
+
+    run_comparison(without_mlflow)
+    assert query(world, errors) == [(24, True, None)]
+
+    # Somebody still has to hear about it: this job fails, and that sends an alert.
+    with pytest.raises(MlflowException):
+        retrain_if_needed(without_mlflow)
+
+    # The next comparison adds what was missing, and a new problem does not remove it again.
+    run_comparison(normal)
+    assert query(world, errors) == [(24, True, 100)]
+    run_comparison(without_mlflow)
+    assert query(world, errors) == [(24, True, 100)]
+
+
+def test_a_region_without_a_model_compares_the_simple_forecast(make_world: MakeWorld) -> None:
+    """This happens when the first model of a region does not pass the gate."""
+    world = make_world("new_york", TODAY)
+    make_forecast(world, TODAY)
+    assert read_day(world, TODAY + timedelta(days=1))["source"].unique().tolist() == ["fallback"]
+    world.now += timedelta(days=3)
+
+    run_comparison(world.config)
+
+    errors = query(world, "SELECT hours, used_fallback, expected_error FROM daily_errors")
+    assert errors == [(24, True, None)]
+    assert not needs_new_model(world.config)
+
+
+def test_days_without_an_expected_error_do_not_lower_it(make_world: MakeWorld) -> None:
+    """Otherwise a good week would look bad, and a new model would compete for no reason."""
+    world = make_world("new_york", TODAY)
+    world.train_champion()
+    for day in range(2):
+        make_forecast(world, TODAY + timedelta(days=day))
+    world.now += timedelta(days=3)
+    run_comparison(world.config)
+    query(
+        world,
+        "UPDATE actuals SET expected_error = NULL WHERE target_time < (SELECT min(target_time)"
+        " + interval '24 hours' FROM actuals)",
+    )
+
+    with open_store("new_york", **world.config.database.model_dump()) as store:
+        recent = store.read_recent_errors(TODAY, days=28)
+
+    assert (recent["days"], recent["expected_error"]) == (2, 100)
 
 
 def test_an_hour_that_never_arrives_does_not_make_every_day_slower(make_world: MakeWorld) -> None:
