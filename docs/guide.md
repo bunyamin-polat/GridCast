@@ -103,7 +103,7 @@ There is always a forecast for tomorrow:
 |---|---|
 | Yesterday's demand is late | The hours are filled with the day before |
 | The demand source is down | The last downloaded file is used |
-| MLflow is down | The last saved copy of the model is used |
+| MLflow is down | The last saved copy of the model is used. The real errors are still stored, and the daily check for a new model sends an alert |
 | No weather, no model, or an impossible result | The forecast is "same hour last week", marked as `fallback` |
 
 ## New data, new model?

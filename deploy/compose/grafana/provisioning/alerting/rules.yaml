@@ -102,8 +102,8 @@ groups:
         refId: A
         rawSql: >-
           WITH newest AS (SELECT *, row_number() OVER (PARTITION BY region ORDER BY day DESC) AS age FROM daily_errors
-          WHERE hours >= 23) SELECT r.name, (sum(n.model_error * n.hours) / sum(n.expected_error * n.hours))::float
-          AS ratio FROM newest n JOIN regions r USING (region) WHERE n.age <= 7 GROUP BY r.name HAVING count(*)
+          WHERE hours >= 23) SELECT r.name, (sum(n.model_error * n.hours) FILTER (WHERE n.expected_error IS NOT NULL)
+          / sum(n.expected_error * n.hours))::float AS ratio FROM newest n JOIN regions r USING (region) WHERE n.age <= 7 GROUP BY r.name HAVING count(*)
           = 7 AND sum(n.expected_error) > 0
         format: table
         rawQuery: true
