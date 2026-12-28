@@ -26,6 +26,11 @@ models:
       - name: model_error
         description: Average distance between forecast and real demand, in MWh.
         data_tests: [not_null]
+      - name: model_bias
+        description: >
+          Average of forecast minus real demand, in MWh. Above zero, the forecasts were too high.
+          The error alone does not show the direction.
+        data_tests: [not_null]
       - name: used_fallback
         description: At least one hour came from the simple rule.
 

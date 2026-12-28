@@ -179,6 +179,7 @@ VALUES (%s, %s, %s, %s, %s, %s)
 READ_RECENT_ERRORS = """
 SELECT count(*) AS days,
        sum(model_error * hours) / sum(hours)    AS model_error,
+       sum(model_bias * hours) / sum(hours)     AS model_bias,
        sum(naive_error * hours) / sum(hours)    AS naive_error,
        sum(expected_error * hours)
            / sum(hours) FILTER (WHERE expected_error IS NOT NULL) AS expected_error

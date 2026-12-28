@@ -269,6 +269,11 @@ def run_comparison(config: Config) -> None:
             recent["model_error"],
             recent["naive_error"],
         )
+        logger.info(
+            "on average, these forecasts were %.1f MWh too %s",
+            abs(recent["model_bias"]),
+            "high" if recent["model_bias"] > 0 else "low",
+        )
     if inside is not None:
         logger.info("%.0f%% of them were inside the range, 80%% are wanted", inside * 100)
 
