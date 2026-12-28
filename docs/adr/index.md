@@ -42,3 +42,4 @@ Short notes on why things are built this way. Each one says what we decided, why
 | 23 | [A website made from the code](0023-a-website-from-the-code.md) |
 | 24 | [dbt for the views in Postgres](0024-dbt-for-the-views.md) |
 | 26 | [Zensical builds the website](0026-zensical-builds-the-website.md) |
+| 27 | [Build the image once and run it everywhere](0027-build-once-run-everywhere.md) |

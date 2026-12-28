@@ -112,6 +112,7 @@ nav:
       - adr/0024-dbt-for-the-views.md
       - adr/0025-the-newest-weather-at-10.md
       - adr/0026-zensical-builds-the-website.md
+      - adr/0027-build-once-run-everywhere.md
   - Code:
       - reference/index.md
       - core: reference/core.md

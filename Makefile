@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 # Choose another region with, for example, `make train REGION=new_york`.
 REGION ?= new_york
-.PHONY: help setup lint format test check data backtest backtest-all search train up down promote rollback forecast backfill compare retrain challenge schedule api image start stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down views test-views docs docs-open check-cloud cloud-up cloud-log cloud-open cloud-down
+.PHONY: help setup lint format test check data backtest backtest-all search train up down promote rollback forecast backfill compare retrain challenge schedule api image start published-image start-published stop load-test smoke-test cluster-base web web-dev check-web telegram drill drill-end test-integration backup check-backup restore cluster cluster-image cluster-deploy canary cluster-search cluster-drill cluster-load cluster-down views test-views docs docs-open check-cloud cloud-up cloud-log cloud-open cloud-down
 
 help:  ## List all commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -124,6 +124,16 @@ image:  ## Build the Docker image
 
 start: image up  ## Run everything in Docker: services, API and scheduled jobs
 	$(COMPOSE) --profile app up --detach --wait
+
+PUBLISHED := ghcr.io/bunyamin-polat/gridcast
+# The image and the files in this folder must come from the same commit.
+VERSION = $(shell git rev-parse HEAD)
+
+published-image:
+	docker pull --quiet $(PUBLISHED):$(VERSION)
+
+start-published: published-image up  ## The same, with the image that was tested after the merge (only for commits of main)
+	GRIDCAST_IMAGE=$(PUBLISHED):$(VERSION) $(COMPOSE) --profile app up --detach --wait
 
 stop:  ## Stop the API and the scheduled jobs, but not the services
 	$(COMPOSE) stop api scheduler

@@ -1,6 +1,8 @@
 name: CD
 
-# After every merge: build the image, test it, and publish exactly the image that was tested.
+# After every merge: build the image, test it, and publish exactly the image that was tested. This
+# happens on a computer with an Intel or AMD processor and on one with an ARM processor, such as a
+# newer Mac or our server in AWS. Whoever downloads the image gets the right one.
 on:
   push:
     branches: [main]
@@ -18,7 +20,12 @@ env:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {processor: amd64, computer: ubuntu-latest}
+          - {processor: arm64, computer: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.computer }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -31,10 +38,23 @@ jobs:
       - name: Publish the tested image
         env:
           TOKEN: ${{ github.token }}
+          TAG: ${{ github.sha }}-${{ matrix.processor }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for tag in "$GITHUB_SHA" latest; do
-            docker tag gridcast:local "$IMAGE:$tag"
-            docker push --quiet "$IMAGE:$tag"
-          done
+          docker tag gridcast:local "$IMAGE:$TAG"
+          docker push --quiet "$IMAGE:$TAG"
+
+  combine:
+    # Only when both tests have passed. Until then, "latest" is the image from the merge before.
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Put both images behind one name
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:latest" \
+            "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
           echo "Published \`$IMAGE:$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"

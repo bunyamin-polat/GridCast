@@ -36,6 +36,11 @@ run "nobody_can_get_in_and_nothing_is_forgotten" {
   }
 
   assert {
+    condition     = strcontains(aws_instance.server.user_data, "make start-published || make start\n")
+    error_message = "The server must use the published image, and build its own only for a branch."
+  }
+
+  assert {
     condition     = aws_instance.server.metadata_options[0].http_tokens == "required"
     error_message = "The rights of the server need a token."
   }
