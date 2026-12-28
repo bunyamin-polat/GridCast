@@ -12,6 +12,7 @@ from gridcast.adapters.forecast_store import open_store
 from gridcast.core.calendar import hours_in_days
 from gridcast.jobs import sources
 from gridcast.jobs.forecasting import (
+    forecast_if_missing,
     read_forecasts_to_compare,
     run_backfill,
     run_comparison,
@@ -48,6 +49,11 @@ def make_forecast(world: Any, day: date) -> None:  # noqa: ANN401
     """Make the forecast on `day` for the day after, and store it in the evening of `day`."""
     world.now = datetime.combine(day, time(12), tzinfo=world.config.timezone)
     run_forecast(world.config)
+    store_in_time(world)
+
+
+def store_in_time(world: Any) -> None:  # noqa: ANN401
+    """The database has a real clock. Pretend that it was already the morning of the forecast."""
     query(
         world,
         "UPDATE forecasts SET saved_at = issue_time + interval '1 hour' WHERE saved_at"
@@ -103,6 +109,27 @@ def test_every_model_forecasts_with_the_weather_it_was_trained_with(make_world: 
     yesterday = TODAY - timedelta(days=1)
     known = world.demand(yesterday, yesterday)["demand_mwh"].mean()
     assert read_day(world, yesterday)["forecast_mwh"].mean() == pytest.approx(known, rel=0.04)
+
+
+@BOTH_REGIONS
+def test_a_missed_forecast_is_made_later_the_same_day(make_world: MakeWorld, region: str) -> None:
+    """At 10:00 the computer was off."""
+    world = make_world(region, TODAY)
+    world.train_champion()
+    count = "SELECT count(*), count(DISTINCT issue_time) FROM forecasts"
+
+    def look_at(day: date, hour: int) -> list[tuple]:
+        world.now = datetime.combine(day, time(hour, 5), tzinfo=world.config.timezone)
+        forecast_if_missing(world.config)
+        store_in_time(world)
+        return query(world, count)
+
+    assert look_at(TODAY, 9) == [(0, 0)]  # too early, the normal job comes at 10:00
+    assert look_at(TODAY, 16) == [(24, 1)]
+    saved = query(world, "SELECT DISTINCT xmin::text FROM forecasts")
+    assert look_at(TODAY, 17) == [(24, 1)]  # it is there now
+    assert query(world, "SELECT DISTINCT xmin::text FROM forecasts") == saved
+    assert look_at(TODAY + timedelta(days=1), 11) == [(48, 2)]
 
 
 def test_a_range_comes_with_the_forecast(make_world: MakeWorld) -> None:

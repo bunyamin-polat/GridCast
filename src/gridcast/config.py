@@ -166,6 +166,8 @@ class Schedule(_Settings):
     """When the jobs run, in local time."""
 
     forecast: str
+    # Looks whether the forecast is there, and makes it when it is missing.
+    catch_up: str
     compare: str
     retrain: str
 

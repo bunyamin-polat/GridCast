@@ -77,6 +77,22 @@ def run_forecast(config: Config) -> None:
     )
 
 
+def forecast_if_missing(config: Config) -> None:
+    """Forecast tomorrow when the normal job did not, because the computer was off at 10:00.
+
+    A forecast at 16:00 is as fair as one at 10:00: it only uses what was known at 10:00.
+    """
+    tomorrow = today(config) + timedelta(days=1)
+    planned = forecast_time(tomorrow, config.timezone)
+    if now(config) < planned:
+        return  # the normal job still comes
+    with open_store(config.region.key, **config.database.model_dump()) as store:
+        if planned in store.read_issued_in_time():
+            return
+    logger.warning("there is no forecast for tomorrow yet, making it now")
+    run_forecast(config)
+
+
 def add_ranges(config: Config, forecasts: list[DayForecast]) -> list[DayForecast]:
     """Add the range that holds the real demand 8 out of 10 times.
 
@@ -315,9 +331,14 @@ def expected_errors_by_version(forecasts: pd.DataFrame, config: Config) -> pd.Se
     return result
 
 
+def now(config: Config) -> datetime:
+    """Return the current time in the region."""
+    return datetime.now(config.timezone)
+
+
 def today(config: Config) -> date:
     """Return the current day in the region."""
-    return datetime.now(config.timezone).date()
+    return now(config).date()
 
 
 def history_start(config: Config, day: date) -> date:

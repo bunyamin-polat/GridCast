@@ -180,6 +180,7 @@ def make_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
         )
         for module in (forecasting, retraining):
             monkeypatch.setattr(module, "today", lambda _: world.now.date())
+        monkeypatch.setattr(forecasting, "now", lambda _: world.now)
         run_data(config)
         return world
 
